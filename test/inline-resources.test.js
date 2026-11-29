@@ -103,19 +103,19 @@ describe('Server-side content inlining', () => {
     [2, '2026-04-30', true],
     [3, '2026-04-30', true],
   ]) {
-    it(`gates all inlining with rendering version ${version} and creation date ${created}`, async () => {
+    it(`gates only fragments with rendering version ${version} and creation date ${created}`, async () => {
       const fixture = setup({
         version, inlineHeader: true, inlineFooter: true, inlineFragments: true,
       }, { config: { created } });
       fixture.put('/index.md', `# Parent\n\n---\n\n${fragmentLink()}\n\n${fragmentBlock()}`);
       const { res, document } = await run(fixture);
       assert.strictEqual(res.status, 200);
-      assert.strictEqual(document.querySelector('header').children.length, enabled ? 1 : 0);
-      assert.strictEqual(document.querySelector('footer').children.length, enabled ? 1 : 0);
+      assert.strictEqual(document.querySelector('header').children.length, 1);
+      assert.strictEqual(document.querySelector('footer').children.length, 1);
       assert.strictEqual(document.querySelectorAll('main h1#card').length, enabled ? 2 : 0);
       assert.strictEqual(document.querySelectorAll('.fragment').length, enabled ? 0 : 1);
       assert.strictEqual(document.querySelectorAll('p > a[href="/fragments/card"]').length, enabled ? 0 : 1);
-      assert.strictEqual(fixture.loads.length, enabled ? 4 : 1);
+      assert.strictEqual(fixture.loads.length, enabled ? 4 : 3);
       assert.strictEqual(res.headers.get('x-warning'), undefined);
       assert.strictEqual(document.querySelector('[data-error]'), null);
     });

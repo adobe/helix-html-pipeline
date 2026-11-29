@@ -42,7 +42,7 @@ export interface PipelineSiteConfig {
 export interface SiteFeatures {
   rendering?: {
     /**
-     * Rendering version. Version 2 enables server-side section metadata processing and inlining.
+     * Rendering version. Version 2 enables server-side section metadata processing and fragment inlining.
      */
     version?: number;
     /**

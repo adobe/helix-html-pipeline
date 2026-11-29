@@ -72,8 +72,7 @@ export default async function inlineResources(state, req, res, renderDependency)
   const config = state.config.features?.rendering || {};
   const maxFragments = state.config.limits?.rendering?.maxFragments;
   validateConfig(config, maxFragments);
-  if (!isSectionMetadataEnabled(state.config)
-    || (!config.inlineHeader && !config.inlineFooter && !config.inlineFragments)) {
+  if (!config.inlineHeader && !config.inlineFooter && !config.inlineFragments) {
     return;
   }
 
@@ -88,7 +87,8 @@ export default async function inlineResources(state, req, res, renderDependency)
       replacements.push({ path, node, errorNode: node });
     }
   }
-  if (config.inlineFragments) {
+  // Fragment inlining requires server-side section metadata processing.
+  if (config.inlineFragments && isSectionMetadataEnabled(state.config)) {
     const limit = maxFragments ?? 10;
     let fragmentCount = 0;
     const main = select('main', res.document);
