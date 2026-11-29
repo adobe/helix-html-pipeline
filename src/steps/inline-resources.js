@@ -22,15 +22,11 @@ import { getPathInfo } from '../utils/path.js';
 import { getOrigin, getXFH } from './utils.js';
 import { isSectionMetadataEnabled } from './extract-section-metadata.js';
 
-function validateConfig(config, maxFragments) {
+function validateConfig(config) {
   for (const name of ['inlineHeader', 'inlineFooter', 'inlineFragments']) {
     if (config[name] !== undefined && typeof config[name] !== 'boolean') {
       throw new PipelineStatusError(500, `invalid ${name} config, expected boolean`);
     }
-  }
-  if (maxFragments !== undefined
-    && (!Number.isSafeInteger(maxFragments) || maxFragments < 0)) {
-    throw new PipelineStatusError(500, 'invalid limits.rendering.maxFragments config, expected non-negative integer');
   }
 }
 
@@ -70,8 +66,7 @@ export default async function inlineResources(state, req, res, renderDependency)
     return;
   }
   const config = state.config.features?.rendering || {};
-  const maxFragments = state.config.limits?.rendering?.maxFragments;
-  validateConfig(config, maxFragments);
+  validateConfig(config);
   if (!config.inlineHeader && !config.inlineFooter && !config.inlineFragments) {
     return;
   }
@@ -89,7 +84,15 @@ export default async function inlineResources(state, req, res, renderDependency)
   }
   // Fragment inlining requires server-side section metadata processing.
   if (config.inlineFragments && isSectionMetadataEnabled(state.config)) {
-    const limit = maxFragments ?? 10;
+    let limit = 10;
+    const { maxFragments } = state.config.limits?.rendering || { };
+    if (maxFragments !== undefined) {
+      if (Number.isSafeInteger(maxFragments) && maxFragments > 0) {
+        limit = maxFragments;
+      } else {
+        state.log.warn(`invalid limits.rendering.maxFragments value: ${maxFragments}. using default: ${limit}`);
+      }
+    }
     let fragmentCount = 0;
     const main = select('main', res.document);
     visit(main, 'element', (node, index, parent) => {

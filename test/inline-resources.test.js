@@ -219,22 +219,27 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(fixture.loads.length, 2);
     });
 
-    it('allows zero without limiting header or footer loads', async () => {
-      const fixture = setup({
-        inlineHeader: true,
-        inlineFooter: true,
-        inlineFragments: true,
-      }, {
-        config: { limits: { rendering: { maxFragments: 0 } } },
+    for (const [inlineFragments, version] of [[false, 2], [true, 1]]) {
+      it(`ignores fragment limits with inlineFragments ${inlineFragments} and rendering version ${version}`, async () => {
+        const fixture = setup({
+          inlineHeader: true,
+          inlineFooter: true,
+          inlineFragments,
+          version,
+        }, {
+          config: { limits: { rendering: { maxFragments: 0 } } },
+        });
+        const { document, res } = await run(fixture);
+        assert.ok(document.querySelector('header h1'));
+        assert.ok(document.querySelector('footer h1'));
+        assert.ok(document.querySelector('a[href="/fragments/card"]'));
+        assert.strictEqual(document.querySelector('main h1#card'), null);
+        assert.strictEqual(fixture.loads.length, 3);
+        assert.deepStrictEqual(fixture.warnings, []);
+        assert.strictEqual(res.headers.get('last-modified'), DATE);
+        assert.strictEqual(res.headers.get('x-warning'), undefined);
       });
-      const { document, res } = await run(fixture);
-      assert.ok(document.querySelector('header h1'));
-      assert.ok(document.querySelector('footer h1'));
-      assert.ok(document.querySelector('.fragment a[href="/fragments/card"]'));
-      assert.strictEqual(fixture.loads.length, 3);
-      assert.strictEqual(res.headers.get('last-modified'), DATE);
-      assert.strictEqual(res.headers.get('x-warning'), undefined);
-    });
+    }
 
     it('does not count header or footer loads against a positive fragment limit', async () => {
       const fixture = setup({
@@ -268,10 +273,10 @@ describe('Server-side content inlining', () => {
     for (const linked of [true, false]) {
       it(`keeps overflow ${linked ? 'linked' : 'plain-text'} blocks client-loadable`, async () => {
         const fixture = setup({ inlineFragments: true }, {
-          config: { limits: { rendering: { maxFragments: 0 } } },
+          config: { limits: { rendering: { maxFragments: 1 } } },
         });
         const plainBlock = '+-----------------+\n| Fragment        |\n+=================+\n| /fragments/card |\n+-----------------+\n';
-        fixture.put('/index.md', linked ? fragmentBlock() : plainBlock);
+        fixture.put('/index.md', `${fragmentBlock()}\n\n${linked ? fragmentBlock() : plainBlock}`);
         const { document } = await run(fixture);
         const block = document.querySelector('.fragment');
         assert.ok(block);
@@ -280,18 +285,35 @@ describe('Server-side content inlining', () => {
         } else {
           assert.strictEqual(block.textContent.trim(), '/fragments/card');
         }
-        assert.strictEqual(fixture.loads.length, 1);
+        assert.strictEqual(document.querySelectorAll('h1#card').length, 1);
+        assert.strictEqual(fixture.loads.length, 2);
       });
     }
 
-    for (const limit of [-1, 1.5, '10', null, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
-      it(`rejects invalid limit ${String(limit)}`, async () => {
-        const { res } = await run(setup({ inlineFragments: true }, {
-          config: { limits: { rendering: { maxFragments: limit } } },
-        }));
-        assert.strictEqual(res.status, 500);
-        assert.match(res.headers.get('x-error'), /invalid limits\.rendering\.maxFragments/);
-      });
+    for (const limit of [0, -1, 1.5, '10', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      for (const enabled of [false, true]) {
+        it(`${enabled ? 'warns and defaults to 10 for' : 'ignores'} invalid limit ${String(limit)} with inlining ${enabled}`, async () => {
+          const fixture = setup({
+            inlineHeader: enabled, inlineFooter: enabled, inlineFragments: enabled,
+          }, {
+            config: { limits: { rendering: { maxFragments: limit } } },
+          });
+          fixture.put('/index.md', Array(11).fill(fragmentBlock()).join('\n'));
+          const { res, document } = await run(fixture);
+          assert.strictEqual(res.status, 200);
+          assert.strictEqual(document.querySelectorAll('header h1').length, enabled ? 1 : 0);
+          assert.strictEqual(document.querySelectorAll('footer h1').length, enabled ? 1 : 0);
+          assert.strictEqual(document.querySelectorAll('main h1#card').length, enabled ? 10 : 0);
+          assert.strictEqual(document.querySelectorAll('.fragment').length, enabled ? 1 : 11);
+          assert.strictEqual(fixture.loads.length, enabled ? 4 : 1);
+          assert.deepStrictEqual(fixture.warnings, enabled ? [
+            `invalid limits.rendering.maxFragments value: ${limit}. using default: 10`,
+          ] : []);
+          assert.strictEqual(res.headers.get('x-error'), undefined);
+          assert.strictEqual(document.querySelector('[data-error]'), null);
+          assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
+        });
+      }
     }
   });
 
@@ -309,7 +331,7 @@ describe('Server-side content inlining', () => {
       ['multiple standalone references', (fragment) => `${fragment}\n\n---\n\n${fragment}`],
       ['overflow in a shared section', (fragment) => `${fragment}\n\n${fragment}`, { rendering: { maxFragments: 1 } }],
       ['overflow in standalone sections', (fragment) => `${fragment}\n\n---\n\n${fragment}`, { rendering: { maxFragments: 1 } }],
-      ['zero limit', (fragment) => fragment, { rendering: { maxFragments: 0 } }],
+      ['zero-limit fallback', (fragment) => fragment, { rendering: { maxFragments: 0 } }],
       ['failed standalone dependency', (fragment) => fragment, undefined, true],
       ['failed shared dependency', (fragment) => `Before.\n\n${fragment}\n\nAfter.`, undefined, true],
     ]) {
@@ -383,12 +405,12 @@ describe('Server-side content inlining', () => {
         const results = await Promise.all([source, fragmentBlock()]
           .map(async (fragment) => {
             const fixture = setup({ inlineFragments: true }, {
-              config: { limits: { rendering: { maxFragments: 0 } } },
+              config: { limits: { rendering: { maxFragments: 1 } } },
             });
-            fixture.put('/index.md', `# Parent\n\n---\n\n${fragment}`);
+            fixture.put('/index.md', `# Parent\n\n---\n\n${fragmentBlock()}\n\n${fragment}`);
             const { res } = await run(fixture);
             assert.strictEqual(res.status, 200);
-            assert.strictEqual(fixture.loads.length, 1);
+            assert.strictEqual(fixture.loads.length, 2);
             return res.body;
           }));
         assert.strictEqual(results[0], results[1]);

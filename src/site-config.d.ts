@@ -69,7 +69,8 @@ export interface SiteLimits {
   rendering?: {
     /**
      * Maximum eligible fragment occurrences to inline per page, including generic links. Default: 10.
-     * Non-negative integer; 0 disables fragment inlining. Headers/footer do not count.
+     * Positive integer. Disable fragment inlining with inlineFragments: false. Headers/footer do not count.
+     * When fragment inlining runs, invalid overrides log a warning and use the default.
      * Excess blocks remain client-rendered; failed loads still consume a slot.
      */
     maxFragments?: number;
