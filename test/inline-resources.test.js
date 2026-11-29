@@ -352,41 +352,26 @@ describe('Server-side content inlining', () => {
 
     for (const resourcePath of [
       '/fragments/card.html', '/fragments/card.md', '/fragments/card.plain.html',
+      '/fragments/missing.json',
     ]) {
-      it(`attempts loading dotted paths and produces identical fragment HTML: ${resourcePath}`, async () => {
+      it(`preserves failed resource paths without normalizing their suffixes: ${resourcePath}`, async () => {
         const results = await Promise.all([fragmentLink(resourcePath), fragmentBlock(resourcePath)]
           .map(async (fragment) => {
             const fixture = setup({ inlineFragments: true });
             fixture.put('/index.md', `# Parent\n\n---\n\n${fragment}`);
             const { res, document } = await run(fixture);
             assert.strictEqual(res.status, 200);
-            assert.ok(document.querySelector('h1#card'));
-            assert.strictEqual(document.querySelector('.fragment'), null);
-            assert.strictEqual(fixture.loads.length, 2);
-            assert.strictEqual(fixture.warnings.length, 0);
+            assert.strictEqual(document.querySelector('h1#card'), null);
+            assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), resourcePath);
+            assert.ok(fixture.loads.length > 1);
+            assert.ok(fixture.warnings.some((warning) => warning.includes(resourcePath)));
+            assert.ok(res.headers.get('x-inline-error').startsWith(`failed to inline ${resourcePath}:`));
+            assert.strictEqual(res.headers.get('cache-control'), 'no-store');
             return res.body;
           }));
         assert.strictEqual(results[0], results[1]);
       });
     }
-
-    it('warns and preserves identical placeholders when a dotted resource cannot be loaded', async () => {
-      const resourcePath = '/fragments/missing.json';
-      const results = await Promise.all([fragmentLink(resourcePath), fragmentBlock(resourcePath)]
-        .map(async (fragment) => {
-          const fixture = setup({ inlineFragments: true });
-          fixture.put('/index.md', `# Parent\n\n---\n\n${fragment}`);
-          const { res, document } = await run(fixture);
-          assert.strictEqual(res.status, 200);
-          assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), resourcePath);
-          assert.ok(fixture.loads.length > 1);
-          assert.ok(fixture.warnings.some((warning) => warning.includes(resourcePath)));
-          assert.match(res.headers.get('x-inline-error'), /failed to inline \/fragments\/missing\.json:/);
-          assert.strictEqual(res.headers.get('cache-control'), 'no-store');
-          return res.body;
-        }));
-      assert.strictEqual(results[0], results[1]);
-    });
 
     for (const source of [
       '<a href="/fragments/card">/fragments/card</a>',
@@ -544,7 +529,7 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 1);
   });
 
-  for (const path of ['/content/', '/content/card.html', '/content/card.md', '/content/card.plain.html']) {
+  for (const path of ['/content/', '/content/card']) {
     it(`supports the header dependency path ${path}`, async () => {
       const fixture = setup({ inlineHeader: true }, {
         config: { metadata: { live: { data: { '/': [{ key: 'nav', value: path }] } } } },

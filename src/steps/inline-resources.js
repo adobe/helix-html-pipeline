@@ -45,10 +45,7 @@ function dependencyUrl(path, base) {
   }
   const url = new URL(path, base);
   url.hash = '';
-  const pathname = url.pathname.replace(/(?:\.plain\.html|\.html|\.md)$/, '');
-  url.pathname = pathname.endsWith('/')
-    ? `${pathname}index.plain.html`
-    : `${pathname}.plain.html`;
+  url.pathname += url.pathname.endsWith('/') ? 'index.plain.html' : '.plain.html';
   if (!getPathInfo(url.pathname)) {
     throw new Error('invalid content path');
   }
