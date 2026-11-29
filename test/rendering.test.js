@@ -337,7 +337,7 @@ describe('Rendering', () => {
     it('leaves unmarked generic links and non-root-relative fragment blocks unchanged', async () => {
       config.features.rendering.inlineFragments = true;
       const response = await testRender('inline-fragments-unmatched', 'body');
-      assert.strictEqual(response.headers.get('x-inline-error'), undefined);
+      assert.strictEqual(response.headers.get('x-warning'), undefined);
     });
 
     it('inlines all shared-fragment sections while preserving parent metadata and content', async () => {

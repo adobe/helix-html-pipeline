@@ -9,7 +9,6 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { cleanupHeaderValue } from '@adobe/helix-shared-utils';
 import { h } from 'hastscript';
 import { select } from 'hast-util-select';
 import { toString } from 'hast-util-to-string';
@@ -86,7 +85,7 @@ export default async function inlineResources(state, req, res, renderDependency)
     const path = state.content.meta.page[name] ?? `/${name}`;
     const node = select(`body > ${tag}`, res.document);
     if (enabled && path && node && node.children.length === 0) {
-      replacements.push({ path, node });
+      replacements.push({ path, node, errorNode: node });
     }
   }
   if (config.inlineFragments) {
@@ -121,7 +120,7 @@ export default async function inlineResources(state, req, res, renderDependency)
           } else {
             const shared = siblings.length !== 1;
             replacements.push({
-              path, node: shared ? block : parent, fragment: true, shared,
+              path, node: shared ? block : parent, errorNode: block, fragment: true, shared,
             });
             fragmentCount += 1;
           }
@@ -136,20 +135,20 @@ export default async function inlineResources(state, req, res, renderDependency)
   }
 
   const dependencies = new Map();
-  const errors = [];
   const keys = new Set();
   let uncacheable = false;
   const fail = (path, message) => {
     const error = `failed to inline ${path}: ${message}`;
     state.log.warn(error);
-    errors.push(cleanupHeaderValue(error));
+    uncacheable = true;
+    return error;
   };
   replacements.forEach((replacement) => {
     let url;
     try {
       url = dependencyUrl(replacement.path, req.url);
     } catch (e) {
-      fail(replacement.path, e.message);
+      replacement.errorNode.properties.dataError = fail(replacement.path, e.message);
       return;
     }
     replacement.key = url.href;
@@ -178,13 +177,11 @@ export default async function inlineResources(state, req, res, renderDependency)
             headers: req.headers,
           }));
         } catch (e) {
-          fail(replacement.path, e.message);
-          return undefined;
+          return { error: fail(replacement.path, e.message) };
         }
         if (response.status !== 200 || !response.document
           || child.content.sourceBus !== 'content') {
-          fail(replacement.path, response.error || `unexpected response: ${response.status}`);
-          return undefined;
+          return { error: fail(replacement.path, response.error || `unexpected response: ${response.status}`) };
         }
         response.headers.get('x-surrogate-key')?.split(' ').filter(Boolean)
           .forEach((key) => keys.add(key));
@@ -204,10 +201,14 @@ export default async function inlineResources(state, req, res, renderDependency)
 
   const fragments = new Map();
   replacements.forEach(({
-    node, key, fragment, shared, path,
+    node, key, fragment, shared, path, errorNode,
   }) => {
     const document = documents.get(key);
     if (!document) {
+      return;
+    }
+    if ('error' in document) {
+      errorNode.properties.dataError = document.error;
       return;
     }
     const copy = map(document, (child) => ({
@@ -251,10 +252,7 @@ export default async function inlineResources(state, req, res, renderDependency)
   if (keys.size) {
     res.headers.set('x-surrogate-key', [...keys].join(' '));
   }
-  if (errors.length) {
-    res.headers.set('x-inline-error', errors.join(', '));
-  }
-  if (errors.length || uncacheable) {
+  if (uncacheable) {
     res.headers.set('cache-control', 'no-store');
     for (const name of [
       'surrogate-control', 'cdn-cache-control', 'cloudflare-cdn-cache-control',
