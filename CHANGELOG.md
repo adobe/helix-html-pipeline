@@ -1,3 +1,10 @@
+## [6.33.15](https://github.com/adobe/helix-html-pipeline/compare/v6.33.14...v6.33.15) (2026-11-30)
+
+
+### Bug Fixes
+
+* apply csp to the .plain.html rendering ([#1171](https://github.com/adobe/helix-html-pipeline/issues/1171)) ([e7a2636](https://github.com/adobe/helix-html-pipeline/commit/e7a2636bc7975c8a61932790377d718348ef834f))
+
 ## [6.33.14](https://github.com/adobe/helix-html-pipeline/compare/v6.33.13...v6.33.14) (2026-11-29)
 
 
