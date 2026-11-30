@@ -1291,10 +1291,22 @@ describe('Server-side content inlining', () => {
     { inlineFragments: {} },
     { inlineFragments: { paths: ['/fragments/'] } },
   ]) {
-    it(`reports invalid configuration: ${JSON.stringify(rendering)}`, async () => {
-      const { res } = await run(setup(rendering));
-      assert.strictEqual(res.status, 500);
-      assert.match(res.headers.get('x-error'), /invalid inline/);
+    it(`warns and skips all inlining for invalid configuration: ${JSON.stringify(rendering)}`, async () => {
+      const fixture = setup({
+        inlineHeader: true, inlineFooter: true, inlineFragments: true, ...rendering,
+      });
+      const { res, document } = await run(fixture);
+      const [name] = Object.keys(rendering);
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.headers.get('x-error'), undefined);
+      assert.strictEqual(document.querySelector('header h1'), null);
+      assert.strictEqual(document.querySelector('footer h1'), null);
+      assert.strictEqual(document.querySelector('h1#card'), null);
+      assert.ok(document.querySelector('.fragment'));
+      assert.strictEqual(fixture.loads.length, 1);
+      assert.deepStrictEqual(fixture.warnings, [
+        `invalid features.rendering.${name} value: ${rendering[name]}. skipping inlining`,
+      ]);
     });
   }
 });

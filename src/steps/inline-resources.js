@@ -16,18 +16,19 @@ import { map } from 'unist-util-map';
 import { CONTINUE, SKIP, visit } from 'unist-util-visit';
 import { PipelineState } from '../PipelineState.js';
 import { PipelineRequest } from '../PipelineRequest.js';
-import { PipelineStatusError } from '../PipelineStatusError.js';
 import { recordLastModified } from '../utils/last-modified.js';
 import { getPathInfo } from '../utils/path.js';
 import { getOrigin, getXFH } from './utils.js';
 import { isSectionMetadataEnabled } from './extract-section-metadata.js';
 
-function validateConfig(config) {
+function isValidConfig(config, log) {
   for (const name of ['inlineHeader', 'inlineFooter', 'inlineFragments']) {
     if (config[name] !== undefined && typeof config[name] !== 'boolean') {
-      throw new PipelineStatusError(500, `invalid ${name} config, expected boolean`);
+      log.warn(`invalid features.rendering.${name} value: ${config[name]}. skipping inlining`);
+      return false;
     }
   }
+  return config.inlineHeader || config.inlineFooter || config.inlineFragments;
 }
 
 function isRootRelative(path) {
@@ -66,8 +67,7 @@ export default async function inlineResources(state, req, res, renderDependency)
     return;
   }
   const config = state.config.features?.rendering || {};
-  validateConfig(config);
-  if (!config.inlineHeader && !config.inlineFooter && !config.inlineFragments) {
+  if (!isValidConfig(config, state.log)) {
     return;
   }
 
