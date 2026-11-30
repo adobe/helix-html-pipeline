@@ -40,7 +40,11 @@ function dependencyUrl(path, base) {
   }
   const url = new URL(path, base);
   url.hash = '';
-  url.pathname += url.pathname.endsWith('/') ? 'index.plain.html' : '.plain.html';
+  url.search = '';
+  if (url.pathname.endsWith('/')) {
+    url.pathname += 'index';
+  }
+  url.pathname += '.plain.html';
   if (!getPathInfo(url.pathname)) {
     throw new Error('invalid content path');
   }

@@ -507,6 +507,21 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(document.querySelector('header h1').textContent, 'Card');
   });
 
+  it('ignores header/footer queries and hashes like the client and loads the target once', async () => {
+    const fixture = setup({ inlineHeader: true, inlineFooter: true }, {
+      config: {
+        metadata: {
+          live: { data: { '/': [{ key: 'nav', value: '/nav?v=1#top' }, { key: 'footer', value: '/nav?v=2' }] } },
+        },
+      },
+    });
+    const { document } = await run(fixture);
+    assert.strictEqual(document.querySelector('header h1').textContent, 'Navigation');
+    assert.strictEqual(document.querySelector('footer h1').textContent, 'Navigation');
+    assert.strictEqual(fixture.loads.filter((load) => load.endsWith('/nav.md')).length, 1);
+    assert.strictEqual(document.querySelector('[data-error]'), null);
+  });
+
   it('deduplicates targets across fragments and header/footer while preserving independent trees', async () => {
     const fixture = setup({
       inlineHeader: true, inlineFooter: true, inlineFragments: true,
