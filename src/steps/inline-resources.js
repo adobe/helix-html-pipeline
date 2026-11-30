@@ -21,7 +21,7 @@ import { getPathInfo } from '../utils/path.js';
 import { getOrigin, getXFH } from './utils.js';
 import { isSectionMetadataEnabled } from './extract-section-metadata.js';
 
-function isValidConfig(config, log) {
+function isInliningEnabled(config, log) {
   for (const name of ['inlineHeader', 'inlineFooter', 'inlineFragments']) {
     if (config[name] !== undefined && typeof config[name] !== 'boolean') {
       log.warn(`invalid features.rendering.${name} value: ${config[name]}. skipping inlining`);
@@ -67,7 +67,7 @@ export default async function inlineResources(state, req, res, renderDependency)
     return;
   }
   const config = state.config.features?.rendering || {};
-  if (!isValidConfig(config, state.log)) {
+  if (!isInliningEnabled(config, state.log)) {
     return;
   }
 
