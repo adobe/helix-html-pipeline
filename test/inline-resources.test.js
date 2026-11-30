@@ -501,11 +501,11 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 2);
   });
 
-  it('does not recursively expand self-references', async () => {
+  it('bounds self-references by the default fragment level limit', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', `# Parent\n\n---\n\n${fragmentBlock('/')}`);
     const { document } = await run(fixture);
-    assert.strictEqual(document.querySelectorAll('h1').length, 2);
+    assert.strictEqual(document.querySelectorAll('h1').length, 3);
     assert.ok(document.querySelector('a[href="/"]'));
     assert.strictEqual(fixture.loads.length, 2);
   });
@@ -668,6 +668,26 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 2);
   });
 
+  it('keeps dependency results aligned with replacements after an invalid header and repeated fragments', async () => {
+    const fixture = setup({
+      inlineHeader: true, inlineFooter: true, inlineFragments: true,
+    }, {
+      config: {
+        metadata: { live: { data: { '/': [{ key: 'nav', value: 'https://other.example/nav' }] } } },
+      },
+    });
+    fixture.put('/index.md', `${fragmentBlock()}\n\n${fragmentBlock()}`);
+    const { res, document } = await run(fixture);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(document.querySelector('header').children.length, 0);
+    assert.match(document.querySelector('header').getAttribute('data-error'), /expected a root-relative content path/);
+    assert.strictEqual(document.querySelector('footer h1').textContent, 'Footer');
+    assert.strictEqual(document.querySelectorAll('main h1#card').length, 2);
+    assert.strictEqual(document.querySelector('.fragment'), null);
+    assert.strictEqual(fixture.loads.length, 3);
+    assert.strictEqual(fixture.warnings.length, 1);
+  });
+
   it('replaces multiple standalone sections while loading a repeated dependency only once', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [One](/fragments/card) |\n\n---\n\n| Fragment |\n| --- |\n| [Two](/fragments/card) |\n');
@@ -701,24 +721,234 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
-  it('does not expand fragment blocks introduced by a server-inlined document', async () => {
+  it('inlines fragment blocks introduced by a server-inlined document', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [Card](/fragments/card) |\n');
     fixture.put('/fragments/card.md', '| Fragment |\n| --- |\n| [Nested](/nested) |\n');
+    fixture.put('/nested.md', '# Nested\n');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('main > div > .fragment a[href="/nested"]'));
-    assert.strictEqual(fixture.loads.length, 2);
+    assert.ok(document.querySelector('main h1#nested'));
+    assert.strictEqual(document.querySelector('.fragment'), null);
+    assert.strictEqual(fixture.loads.length, 3);
   });
 
-  it('does not expand generic fragment links introduced by a server-inlined document', async () => {
+  it('inlines generic fragment links introduced by a server-inlined document', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', fragmentBlock());
     fixture.put('/fragments/card.md', `# Card\n\n${fragmentLink('/fragments/nested')}\n`);
     fixture.put('/fragments/nested.md', '# Nested\n');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('main a[href="/fragments/nested"]'));
-    assert.strictEqual(document.querySelector('h1#nested'), null);
-    assert.strictEqual(fixture.loads.length, 2);
+    assert.ok(document.querySelector('main h1#nested'));
+    assert.strictEqual(document.querySelector('a[href="/fragments/nested"]'), null);
+    assert.strictEqual(fixture.loads.length, 3);
+  });
+
+  describe('Nested fragment inlining', () => {
+    for (const override of [undefined, 1, 2, 3]) {
+      it(`inlines exactly ${override ?? 2} fragment levels with override ${override}`, async () => {
+        const fixture = setup({ inlineFragments: true }, {
+          config: { limits: { rendering: { maxFragmentLevels: override } } },
+        });
+        const paths = ['card', 'nested', 'deep', 'last'];
+        const titles = ['Card', 'Nested', 'Deep', 'Last'];
+        fixture.put('/index.md', fragmentBlock());
+        paths.forEach((path, index) => {
+          const next = paths[index + 1];
+          fixture.put(`/fragments/${path}.md`, `# ${titles[index]}\n\n${next ? `---\n\n${fragmentLink(`/fragments/${next}`)}` : ''}`);
+        });
+        const { document, res } = await run(fixture);
+        const levels = override ?? 2;
+        assert.deepStrictEqual([...document.querySelectorAll('main h1')].map((node) => node.textContent), titles.slice(0, levels));
+        assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), `/fragments/${paths[levels]}`);
+        assert.strictEqual(document.querySelector('[data-error]'), null);
+        assert.strictEqual(fixture.loads.length, levels + 1);
+        assert.deepStrictEqual(fixture.warnings, []);
+        assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
+      });
+    }
+
+    it('shares the default ten-occurrence budget across repeated fragments and their children', async () => {
+      const fixture = setup({ inlineFragments: true });
+      fixture.put('/index.md', `${fragmentBlock()}\n\n---\n\n${fragmentBlock()}`);
+      const paths = Array.from({ length: 7 }, (_, index) => `/fragments/nested${index}`);
+      fixture.put('/fragments/card.md', `# Card\n\n${paths.map((path) => fragmentLink(path)).join('\n\n')}`);
+      paths.forEach((path, index) => fixture.put(`${path}.md`, `# Nested${index}\n`));
+      const { document } = await run(fixture);
+      assert.strictEqual(document.querySelectorAll('main h1').length, 10);
+      assert.strictEqual(document.querySelectorAll('h1#card').length, 2);
+      assert.strictEqual(document.querySelectorAll('h1#nested0').length, 2);
+      assert.strictEqual(document.querySelectorAll('.fragment').length, 6);
+      assert.strictEqual(fixture.loads.length, 9);
+      assert.deepStrictEqual(fixture.warnings, []);
+    });
+
+    it('reserves root-page occurrences before spending the remaining budget on sub-fragments', async () => {
+      const fixture = setup({ inlineFragments: true }, {
+        config: { limits: { rendering: { maxFragments: 3 } } },
+      });
+      fixture.put('/index.md', `${fragmentBlock()}\n\n---\n\n${fragmentBlock('/fragments/other')}`);
+      fixture.put('/fragments/card.md', `# Card\n\n${fragmentLink('/fragments/one')}\n\n${fragmentLink('/fragments/two')}`);
+      fixture.put('/fragments/other.md', `# Other\n\n${fragmentLink('/fragments/three')}`);
+      fixture.put('/fragments/one.md', '# One\n');
+      fixture.put('/fragments/two.md', '# Two\n');
+      fixture.put('/fragments/three.md', '# Three\n');
+      const { document } = await run(fixture);
+      assert.deepStrictEqual([...document.querySelectorAll('main h1')].map((node) => node.textContent), ['Card', 'One', 'Other']);
+      assert.deepStrictEqual([...document.querySelectorAll('.fragment a')].map((node) => node.getAttribute('href')), ['/fragments/two', '/fragments/three']);
+      assert.strictEqual(fixture.loads.length, 4);
+    });
+
+    it('deduplicates raw loads without reusing composition from a different level', async () => {
+      const fixture = setup({ inlineFragments: true });
+      fixture.put('/index.md', `${fragmentBlock()}\n\n---\n\n${fragmentBlock('/fragments/wrapper')}`);
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/tail')}`);
+      fixture.put('/fragments/wrapper.md', `# Wrapper\n\n---\n\n${fragmentBlock()}`);
+      fixture.put('/fragments/tail.md', '# Tail\n');
+      const { document } = await run(fixture);
+      assert.deepStrictEqual([...document.querySelectorAll('main h1')].map((node) => node.textContent), ['Card', 'Tail', 'Wrapper', 'Card']);
+      assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), '/fragments/tail');
+      assert.strictEqual(fixture.loads.length, 4);
+    });
+
+    it('bounds circular dependencies by the shared count even with a higher level limit', async () => {
+      const fixture = setup({ inlineFragments: true }, {
+        config: { limits: { rendering: { maxFragments: 3, maxFragmentLevels: 100 } } },
+      });
+      fixture.put('/index.md', fragmentBlock());
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/other')}`);
+      fixture.put('/fragments/other.md', `# Other\n\n---\n\n${fragmentBlock()}`);
+      const { document } = await run(fixture);
+      assert.deepStrictEqual([...document.querySelectorAll('main h1')].map((node) => node.textContent), ['Card', 'Other', 'Card']);
+      assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), '/fragments/other');
+      assert.strictEqual(fixture.loads.length, 3);
+      assert.deepStrictEqual(fixture.warnings, []);
+    });
+
+    it('rebases each fragment level against its own media path', async () => {
+      const fixture = setup({ inlineFragments: true });
+      fixture.put('/fragments/card.md', `# Card\n\n![Card](./media_card.png)\n\n---\n\n${fragmentBlock('/fragments/deep/nested')}`);
+      fixture.put('/fragments/deep/nested.md', '# Nested\n\n![Nested](./media_nested.png)\n');
+      const { document } = await run(fixture);
+      for (const [alt, path] of [['Card', '/fragments/media_card.png'], ['Nested', '/fragments/deep/media_nested.png']]) {
+        const picture = document.querySelector(`img[alt="${alt}"]`).parentElement;
+        const base = `https://main--repo--owner.aem.live${path}`;
+        assert.ok(picture.querySelector('img').getAttribute('src').startsWith(base));
+        assert.ok([...picture.querySelectorAll('source')].every((source) => source.getAttribute('srcset').startsWith(base)));
+      }
+    });
+
+    it('keeps header/footer copies unexpanded while recursively inlining the same fragment', async () => {
+      const fixture = setup({
+        inlineHeader: true, inlineFooter: true, inlineFragments: true,
+      }, {
+        config: {
+          metadata: {
+            live: { data: { '/': [{ key: 'nav', value: '/fragments/card' }, { key: 'footer', value: '/fragments/card' }] } },
+          },
+        },
+      });
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/nested')}`);
+      fixture.put('/fragments/nested.md', '# Nested\n');
+      const { document } = await run(fixture);
+      assert.strictEqual(document.querySelectorAll('main h1#nested').length, 1);
+      for (const tag of ['header', 'footer']) {
+        assert.strictEqual(document.querySelector(`${tag} h1#nested`), null);
+        assert.ok(document.querySelector(`${tag} .fragment a[href="/fragments/nested"]`));
+      }
+      assert.strictEqual(fixture.loads.length, 3);
+    });
+
+    it('annotates failed sub-fragments, consumes their slots and makes the parent uncacheable', async () => {
+      const fixture = setup({ inlineFragments: true }, {
+        config: { limits: { rendering: { maxFragments: 2 } } },
+      });
+      fixture.put('/fragments/card.md', `# Card\n\n${fragmentBlock('/fragments/missing')}\n\n${fragmentLink('/fragments/other')}`);
+      fixture.put('/fragments/other.md', '# Other\n');
+      const { document, res } = await run(fixture);
+      assert.ok(document.querySelector('h1#card'));
+      assert.strictEqual(document.querySelector('h1#other'), null);
+      assert.match(document.querySelector('.fragment').getAttribute('data-error'), /failed to inline \/fragments\/missing:/);
+      assert.strictEqual(document.querySelectorAll('[data-error]').length, 1);
+      assert.strictEqual(document.querySelectorAll('.fragment').length, 2);
+      assert.strictEqual(fixture.warnings.length, 1);
+      assert.strictEqual(fixture.loads.length, 4);
+      assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/other.md')));
+      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    });
+
+    it('includes sub-fragment cache policy, surrogate keys and last-modified dates', async () => {
+      const fixture = setup({ inlineFragments: true }, {
+        config: { headers: { '/fragments/nested': [{ key: 'cache-control', value: 'private' }] } },
+      });
+      const latest = 'Thu, 26 Nov 2026 12:00:00 GMT';
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/nested')}`);
+      fixture.put('/fragments/nested.md', '# Nested\n', { 'last-modified': latest });
+      const { document, res } = await run(fixture);
+      assert.strictEqual(document.querySelector('title').textContent, 'Parent');
+      assert.strictEqual(res.headers.get('last-modified'), latest);
+      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      const key = await computeContentPathKey({ contentBusId: 'content-id', info: { path: '/fragments/nested' } });
+      assert.ok(res.headers.get('x-surrogate-key').split(' ').includes(key));
+    });
+
+    it('logs a repeated failed sub-fragment once and annotates every copy', async () => {
+      const fixture = setup({ inlineFragments: true });
+      fixture.put('/index.md', `${fragmentBlock()}\n\n---\n\n${fragmentBlock()}`);
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/missing')}`);
+      const { document, res } = await run(fixture);
+      assert.strictEqual(document.querySelectorAll('h1#card').length, 2);
+      const blocks = [...document.querySelectorAll('.fragment')];
+      assert.strictEqual(blocks.length, 2);
+      assert.ok(blocks.every((block) => block.getAttribute('data-error')?.includes('failed to inline /fragments/missing:')));
+      assert.strictEqual(fixture.warnings.length, 1);
+      assert.strictEqual(fixture.loads.length, 4);
+      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    });
+
+    it('respects the level limit after a sub-fragment is folder-mapped', async () => {
+      const fixture = setup({ inlineFragments: true }, {
+        config: { folders: { '/virtual': '/fragments/nested' } },
+      });
+      fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/virtual')}`);
+      fixture.put('/fragments/nested.md', `# Nested\n\n---\n\n${fragmentLink('/fragments/deep')}`);
+      fixture.put('/fragments/deep.md', '# Deep\n');
+      const { document } = await run(fixture);
+      assert.ok(document.querySelector('h1#nested'));
+      assert.strictEqual(document.querySelector('h1#deep'), null);
+      assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), '/fragments/deep');
+      assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/deep.md')));
+    });
+
+    for (const limit of [0, -1, 1.5, '2', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      it(`warns and defaults to two levels for invalid override ${String(limit)}`, async () => {
+        const fixture = setup({ inlineFragments: true }, {
+          config: { limits: { rendering: { maxFragmentLevels: limit } } },
+        });
+        fixture.put('/fragments/card.md', fragmentBlock('/fragments/nested'));
+        fixture.put('/fragments/nested.md', '# Nested\n');
+        const { res, document } = await run(fixture);
+        assert.strictEqual(res.status, 200);
+        assert.ok(document.querySelector('h1#nested'));
+        assert.deepStrictEqual(fixture.warnings, [
+          `invalid limits.rendering.maxFragmentLevels value: ${limit}. using default: 2`,
+        ]);
+        assert.strictEqual(document.querySelector('[data-error]'), null);
+        assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
+      });
+    }
+
+    for (const rendering of [{ inlineFragments: false }, { inlineFragments: true, version: 1 }]) {
+      it(`ignores the level override when fragment inlining is inactive: ${JSON.stringify(rendering)}`, async () => {
+        const fixture = setup({ inlineHeader: true, inlineFooter: true, ...rendering }, {
+          config: { limits: { rendering: { maxFragmentLevels: 0 } } },
+        });
+        const { document } = await run(fixture);
+        assert.ok(document.querySelector('header h1'));
+        assert.ok(document.querySelector('footer h1'));
+        assert.strictEqual(document.querySelector('h1#card'), null);
+        assert.deepStrictEqual(fixture.warnings, []);
+      });
+    }
   });
 
   it('does not expand external or protocol-relative links', async () => {

@@ -60,7 +60,8 @@ export interface SiteFeatures {
      * Standalone fragment blocks replace their parent section with fragment sections.
      * Shared blocks insert content from all fragment sections, preserving parent section metadata.
      * Shared fragment section wrappers and metadata are discarded; decoration wrappers may differ.
-     * Nested fragment blocks and links embedded in prose or other blocks remain client-rendered.
+     * Fragments can inline further fragments within the shared occurrence and level limits.
+     * Blocks physically nested inside other blocks and links embedded in prose remain client-rendered.
      */
     inlineFragments?: boolean;
   };
@@ -68,12 +69,19 @@ export interface SiteFeatures {
 export interface SiteLimits {
   rendering?: {
     /**
-     * Maximum eligible fragment occurrences to inline per page, including generic links. Default: 10.
+     * Maximum eligible fragment occurrences across the entire page, including sub-fragments. Default: 10.
      * Positive integer. Disable fragment inlining with inlineFragments: false. Headers/footer do not count.
      * When fragment inlining runs, invalid overrides log a warning and use the default.
-     * Excess blocks remain client-rendered; failed loads still consume a slot.
+     * Root-page occurrences take priority; sub-fragments use remaining slots. Repeated and failed loads count.
+     * Excess blocks remain client-rendered.
      */
     maxFragments?: number;
+    /**
+     * Maximum fragment inlining levels. Default: 2 (page -> fragment -> sub-fragment).
+     * Positive integer. Invalid active overrides log a warning and use the default.
+     * Deeper references remain client-loadable fragment blocks. Headers/footer do not expand fragments.
+     */
+    maxFragmentLevels?: number;
   };
 }
 export interface ModifiersSheet {
