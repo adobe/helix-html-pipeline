@@ -97,8 +97,9 @@ describe('Server-side content inlining', () => {
   for (const [version, created, enabled] of [
     [1, undefined, false],
     [1, '2026-05-01', false],
-    [undefined, undefined, false],
-    [undefined, '2026-04-30', false],
+    [1.9, '2026-05-01', false],
+    [undefined, undefined, true],
+    [undefined, '2026-04-30', true],
     [undefined, '2026-05-01', true],
     [2, '2026-04-30', true],
     [3, '2026-04-30', true],
@@ -120,6 +121,30 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(document.querySelector('[data-error]'), null);
     });
   }
+
+  describe('without server-side section metadata processing', () => {
+    const metadata = '| Section Metadata | |\n| --- | --- |\n| Style | Dark |\n';
+
+    it('discards shared fragment section metadata blocks', async () => {
+      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-04-30' } });
+      fixture.put('/index.md', `# Parent\n\n${fragmentBlock()}\n${metadata}`);
+      fixture.put('/fragments/card.md', `# Card\n\n${metadata.replace('Dark', 'Light')}`);
+      const { document } = await run(fixture);
+      assert.ok(document.querySelector('main > div > h1#card'));
+      const blocks = [...document.querySelectorAll('.section-metadata')];
+      assert.strictEqual(blocks.length, 1);
+      assert.match(blocks[0].textContent, /Dark/);
+    });
+
+    it('keeps standalone fragment section metadata blocks for client-side processing', async () => {
+      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-04-30' } });
+      fixture.put('/index.md', fragmentBlock());
+      fixture.put('/fragments/card.md', `# Card\n\n${metadata}`);
+      const { document } = await run(fixture);
+      assert.ok(document.querySelector('main > div > h1#card'));
+      assert.match(document.querySelector('main > div > .section-metadata').textContent, /Dark/);
+    });
+  });
 
   it('is disabled by default and leaves the response unchanged', async () => {
     const fixture = setup();

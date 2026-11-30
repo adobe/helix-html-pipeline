@@ -19,7 +19,6 @@ import { PipelineRequest } from '../PipelineRequest.js';
 import { recordLastModified } from '../utils/last-modified.js';
 import { getPathInfo } from '../utils/path.js';
 import { getOrigin, getXFH } from './utils.js';
-import { isSectionMetadataEnabled } from './extract-section-metadata.js';
 
 function isInliningEnabled(config, log) {
   for (const name of ['inlineHeader', 'inlineFooter', 'inlineFragments']) {
@@ -71,8 +70,9 @@ export default async function inlineResources(state, req, res, renderDependency)
     return;
   }
 
-  // Fragment inlining requires server-side section metadata processing.
-  const inlineFragments = config.inlineFragments && isSectionMetadataEnabled(state.config);
+  // Fragment inlining is enabled unless the site opts out with a rendering version below 2.
+  const inlineFragments = config.inlineFragments
+    && (config.version === undefined || config.version >= 2);
   const limits = { maxFragments: 10, maxFragmentLevels: 2 };
   if (inlineFragments) {
     for (const name of Object.keys(limits)) {
@@ -242,8 +242,10 @@ export default async function inlineResources(state, req, res, renderDependency)
         }
         const { children } = copy;
         if (fragment) {
+          // Shared fragments discard their section metadata, including client-processed blocks.
           const replacement = shared
             ? children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
+              .filter((child) => !child.properties?.className?.includes('section-metadata'))
             : children;
           parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
         } else {
