@@ -1,3 +1,10 @@
+## [6.33.16](https://github.com/adobe/helix-html-pipeline/compare/v6.33.15...v6.33.16) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update dependency mdast-util-to-hast to v13.2.2 ([#1176](https://github.com/adobe/helix-html-pipeline/issues/1176)) ([b7ff06e](https://github.com/adobe/helix-html-pipeline/commit/b7ff06e3f618eea1c3e26cb91707d96c5a4d677c))
+
 ## [6.33.15](https://github.com/adobe/helix-html-pipeline/compare/v6.33.14...v6.33.15) (2026-11-30)
 
 
