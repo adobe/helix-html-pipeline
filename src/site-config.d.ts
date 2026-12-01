@@ -57,7 +57,7 @@ export interface SiteFeatures {
     /**
      * Inline fragment blocks with root-relative paths. Default: false.
      * Generic link-only paragraphs require /fragments/ in their root-relative path
-     * and are normalized to fragment blocks before composition.
+     * and are normalized to fragment blocks before inlining.
      * Standalone fragment blocks replace their parent section with fragment sections.
      * Shared blocks insert content from all fragment sections, preserving parent section metadata.
      * Shared fragment section wrappers and metadata are discarded; decoration wrappers may differ.

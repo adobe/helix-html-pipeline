@@ -18,7 +18,6 @@ import { PipelineState } from '../PipelineState.js';
 import { PipelineRequest } from '../PipelineRequest.js';
 import { recordLastModified } from '../utils/last-modified.js';
 import { getPathInfo } from '../utils/path.js';
-import { getOrigin, getXFH } from './utils.js';
 
 function isInliningEnabled(config, log) {
   for (const name of ['inlineHeader', 'inlineFooter', 'inlineFragments']) {
@@ -51,13 +50,13 @@ function dependencyUrl(path, base) {
   return url;
 }
 
-function shouldInlineFragment(path) {
+function shouldInlineFragmentLink(path) {
   return isRootRelative(path) && path.split(/[?#]/)[0].includes('/fragments/');
 }
 
 /**
- * Composes already-rendered content without changing the parent page's metadata.
- * Dependencies are rendered without automatic inlining, then composed up to the configured
+ * Inlines already-rendered content without changing the parent page's metadata.
+ * Dependencies are rendered without automatic inlining, then inlined up to the configured
  * fragment level and occurrence limits. The renderer is injected to avoid a circular import.
  *
  * @param {PipelineState} state
@@ -92,13 +91,11 @@ export default async function inlineResources(state, req, res, renderDependency)
   }
 
   const dependencies = new Map();
-  const keys = new Set();
+  const keys = [];
   let fragmentCount = 0;
-  let uncacheable = false;
   const fail = (path, message) => {
     const error = `failed to inline ${path}: ${message}`;
     state.log.warn(error);
-    uncacheable = true;
     return error;
   };
 
@@ -124,7 +121,7 @@ export default async function inlineResources(state, req, res, renderDependency)
             ? node.children.filter((child) => child.type !== 'text' || child.value.trim())
             : [node];
           if (children.length === 1 && children[0].tagName === 'a'
-          && shouldInlineFragment(children[0].properties.href)) {
+          && shouldInlineFragmentLink(children[0].properties.href)) {
             block = h('div.fragment', [h('div', [h('div', [children[0]])])]);
             parent.children[index] = block;
           }
@@ -191,7 +188,7 @@ export default async function inlineResources(state, req, res, renderDependency)
             },
             timer: undefined,
           });
-          // Match metadata and folder rules against the canonical content path.
+            // Match metadata and folder rules against the canonical content path.
           child.info.path = url.pathname.replace(/\.plain\.html$/, '').replace(/\/index$/, '/');
           let response;
           try {
@@ -206,10 +203,7 @@ export default async function inlineResources(state, req, res, renderDependency)
             return { error: fail(replacement.path, response.error || `unexpected response: ${response.status}`) };
           }
           response.headers.get('x-surrogate-key')?.split(' ').filter(Boolean)
-            .forEach((key) => keys.add(key));
-          if (/\b(no-store|no-cache|private)\b/i.test(response.headers.get('cache-control') || '')) {
-            uncacheable = true;
-          }
+            .forEach((key) => keys.push(key));
           recordLastModified(state, res, `inline:${url.pathname}`, response.headers.get('last-modified'));
           return child.info.selector === 'plain'
             ? response.document
@@ -220,7 +214,7 @@ export default async function inlineResources(state, req, res, renderDependency)
     const documents = await Promise.all(replacements.map(({ key }) => dependencies.get(key)));
 
     for (const [index, {
-      node, parent, fragment, shared, path, errorNode,
+      node, parent, fragment, shared, errorNode,
     }] of replacements.entries()) {
       const document = documents[index];
       if (document && 'error' in document) {
@@ -230,22 +224,11 @@ export default async function inlineResources(state, req, res, renderDependency)
           ...child,
           ...(child.properties ? { properties: { ...child.properties } } : {}),
         }));
-        if (fragment) {
-        // Compose in order so nested references consume the shared budget deterministically.
-        // eslint-disable-next-line no-await-in-loop
-          await inlineDocument(copy, level + 1);
-          const host = getXFH(req.headers);
-          const base = new URL(path, host ? getOrigin(host) : req.url);
-          visit(copy, 'element', (child) => {
-            const attr = { img: 'src', source: 'srcSet' }[child.tagName];
-            const value = child.properties[attr];
-            if (typeof value === 'string' && value.startsWith('./media_')) {
-              child.properties[attr] = new URL(value, base).href;
-            }
-          });
-        }
         const { children } = copy;
         if (fragment) {
+          // Inline in order so nested references consume the shared budget deterministically.
+          // eslint-disable-next-line no-await-in-loop
+          await inlineDocument(copy, level + 1);
           // Shared fragments discard their section metadata, including client-processed blocks.
           const replacement = shared
             ? children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
@@ -260,16 +243,7 @@ export default async function inlineResources(state, req, res, renderDependency)
   };
 
   await inlineDocument(select('main', res.document), 0);
-  if (keys.size) {
-    res.headers.set('x-surrogate-key', [...keys].join(' '));
-  }
-  if (uncacheable) {
-    res.headers.set('cache-control', 'no-store');
-    for (const name of [
-      'surrogate-control', 'cdn-cache-control', 'cloudflare-cdn-cache-control',
-      'edge-control', 'expires',
-    ]) {
-      res.headers.delete(name);
-    }
+  if (keys.length) {
+    res.headers.set('x-surrogate-key', keys.join(' '));
   }
 }

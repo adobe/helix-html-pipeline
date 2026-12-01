@@ -5,7 +5,7 @@ Before the fragment.
 +----------------------------------------------------------------------------+
 | Fragment                                                                   |
 +============================================================================+
-| <p><a href="/inlines/fragments/content">/inlines/fragments/content</a></p> |
+| <p><a href="/fragments/fragment">/fragments/fragment</a></p>               |
 +----------------------------------------------------------------------------+
 
 After the fragment.

@@ -292,7 +292,7 @@ describe('Server-side content inlining', () => {
       assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/card.md')));
       assert.match(document.querySelector('.fragment').getAttribute('data-error'), /failed to inline \/fragments\/missing/);
       assert.strictEqual(document.querySelectorAll('[data-error]').length, 1);
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
     });
 
     for (const linked of [true, false]) {
@@ -415,7 +415,7 @@ describe('Server-side content inlining', () => {
             assert.ok(fixture.loads.length > 1);
             assert.ok(fixture.warnings.some((warning) => warning.includes(resourcePath)));
             assert.ok(document.querySelector('.fragment').getAttribute('data-error').startsWith(`failed to inline ${resourcePath}:`));
-            assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+            assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
             return res.body;
           }));
         assert.strictEqual(results[0], results[1]);
@@ -758,7 +758,7 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(document.querySelectorAll('main > div').length, 1);
     assert.match(document.querySelector('.fragment').getAttribute('data-error'), /failed to inline \/missing:/);
     assert.strictEqual(document.querySelector('main > div').hasAttribute('data-error'), false);
-    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
   it('inlines fragment blocks introduced by a server-inlined document', async () => {
@@ -838,7 +838,7 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(fixture.loads.length, 4);
     });
 
-    it('deduplicates raw loads without reusing composition from a different level', async () => {
+    it('deduplicates raw loads without reusing inlining from a different level', async () => {
       const fixture = setup({ inlineFragments: true });
       fixture.put('/index.md', `${fragmentBlock()}\n\n---\n\n${fragmentBlock('/fragments/wrapper')}`);
       fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/tail')}`);
@@ -864,16 +864,16 @@ describe('Server-side content inlining', () => {
       assert.deepStrictEqual(fixture.warnings, []);
     });
 
-    it('rebases each fragment level against its own media path', async () => {
+    it('leaves media URLs relative to the page that includes each fragment', async () => {
       const fixture = setup({ inlineFragments: true });
       fixture.put('/fragments/card.md', `# Card\n\n![Card](./media_card.png)\n\n---\n\n${fragmentBlock('/fragments/deep/nested')}`);
       fixture.put('/fragments/deep/nested.md', '# Nested\n\n![Nested](./media_nested.png)\n');
       const { document } = await run(fixture);
-      for (const [alt, path] of [['Card', '/fragments/media_card.png'], ['Nested', '/fragments/deep/media_nested.png']]) {
+      for (const [alt, src] of [['Card', './media_card.png'], ['Nested', './media_nested.png']]) {
         const picture = document.querySelector(`img[alt="${alt}"]`).parentElement;
-        const base = `https://main--repo--owner.aem.live${path}`;
-        assert.ok(picture.querySelector('img').getAttribute('src').startsWith(base));
-        assert.ok([...picture.querySelectorAll('source')].every((source) => source.getAttribute('srcset').startsWith(base)));
+        assert.ok(picture.querySelector('img').getAttribute('src').startsWith(src));
+        assert.ok([...picture.querySelectorAll('source')]
+          .every((source) => source.getAttribute('srcset').startsWith(src)));
       }
     });
 
@@ -898,7 +898,7 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(fixture.loads.length, 3);
     });
 
-    it('annotates failed sub-fragments, consumes their slots and makes the parent uncacheable', async () => {
+    it('annotates failed sub-fragments and consumes their slots without changing the parent cache policy', async () => {
       const fixture = setup({ inlineFragments: true }, {
         config: { limits: { rendering: { maxFragments: 2 } } },
       });
@@ -913,12 +913,17 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(fixture.warnings.length, 1);
       assert.strictEqual(fixture.loads.length, 4);
       assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/other.md')));
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
     });
 
-    it('includes sub-fragment cache policy, surrogate keys and last-modified dates', async () => {
+    it('ignores sub-fragment cache policy while including its surrogate key and last-modified date', async () => {
       const fixture = setup({ inlineFragments: true }, {
-        config: { headers: { '/fragments/nested': [{ key: 'cache-control', value: 'private' }] } },
+        config: {
+          headers: {
+            '/': [{ key: 'cache-control', value: 'public, max-age=600' }],
+            '/fragments/nested': [{ key: 'cache-control', value: 'private' }],
+          },
+        },
       });
       const latest = 'Thu, 26 Nov 2026 12:00:00 GMT';
       fixture.put('/fragments/card.md', `# Card\n\n---\n\n${fragmentBlock('/fragments/nested')}`);
@@ -926,7 +931,7 @@ describe('Server-side content inlining', () => {
       const { document, res } = await run(fixture);
       assert.strictEqual(document.querySelector('title').textContent, 'Parent');
       assert.strictEqual(res.headers.get('last-modified'), latest);
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=600');
       const key = await computeContentPathKey({ contentBusId: 'content-id', info: { path: '/fragments/nested' } });
       assert.ok(res.headers.get('x-surrogate-key').split(' ').includes(key));
     });
@@ -942,7 +947,7 @@ describe('Server-side content inlining', () => {
       assert.ok(blocks.every((block) => block.getAttribute('data-error')?.includes('failed to inline /fragments/missing:')));
       assert.strictEqual(fixture.warnings.length, 1);
       assert.strictEqual(fixture.loads.length, 4);
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
     });
 
     it('respects the level limit after a sub-fragment is folder-mapped', async () => {
@@ -1033,36 +1038,36 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
 
-  it('preserves relative links and rebases fragment media like the client renderer', async () => {
+  it('preserves relative links and fragment media URLs', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '# Parent\n\n---\n\n| Fragment |\n| --- |\n| [/fragments/card](/fragments/card) |\n');
     fixture.put('/fragments/card.md', '# Card\n\n[Details](details)\n\n![Image](./media_image.png)\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('a[href="details"]'));
-    assert.ok(document.querySelector('picture img[src^="https://main--repo--owner.aem.live/fragments/media_image.png"]'));
+    assert.ok(document.querySelector('picture img').getAttribute('src').startsWith('./media_image.png'));
     assert.ok([...document.querySelectorAll('picture source')]
-      .every((source) => source.getAttribute('srcset').startsWith('https://main--repo--owner.aem.live/fragments/media_image.png')));
+      .every((source) => source.getAttribute('srcset').startsWith('./media_image.png')));
   });
 
-  it('preserves metadata and rebases media when inlining a directory fragment', async () => {
+  it('preserves metadata and relative media URLs when inlining a directory fragment', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', fragmentBlock('/fragments/'));
     fixture.put('/fragments/index.md', '# Directory\n\n![Image](./media_image.png)\n\n| Section Metadata | |\n| --- | --- |\n| Style | Highlight |\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('main > div.highlight > h1#directory'));
-    assert.ok(document.querySelector('img[src^="https://main--repo--owner.aem.live/fragments/media_image.png"]'));
+    assert.ok(document.querySelector('img').getAttribute('src').startsWith('./media_image.png'));
     assert.strictEqual(document.querySelector('.fragment'), null);
     assert.strictEqual(fixture.loads.length, 2);
   });
 
-  it('rebases media to the forwarded page host instead of an internal pipeline host', async () => {
+  it('leaves relative fragment media URLs unchanged regardless of the forwarded page host', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [Card](/fragments/card) |\n');
     fixture.put('/fragments/card.md', '![Image](./media_image.png)\n');
     fixture.req.url = new URL('http://localhost:3000/');
     fixture.req.headers.set('x-forwarded-host', 'www.example.com');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('img[src^="https://www.example.com/fragments/media_image.png"]'));
+    assert.ok(document.querySelector('img').getAttribute('src').startsWith('./media_image.png'));
   });
 
   it('does not mutate a header dependency when the same document is also inlined as a fragment', async () => {
@@ -1071,7 +1076,7 @@ describe('Server-side content inlining', () => {
     fixture.put('/nav.md', '![Image](./media_image.png)\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('header img[src^="./media_image.png"]'));
-    assert.ok(document.querySelector('main img[src^="https://main--repo--owner.aem.live/media_image.png"]'));
+    assert.ok(document.querySelector('main img[src^="./media_image.png"]'));
     assert.strictEqual(fixture.loads.length, 2);
   });
 
@@ -1113,7 +1118,7 @@ describe('Server-side content inlining', () => {
     assert.ok(document.querySelector('a[href="/virtual"]'));
     assert.ok(!res.body.includes('Code content'));
     assert.ok(document.querySelector('.fragment').getAttribute('data-error'));
-    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
   it('includes dependency-specific metadata last-modified without changing the parent title', async () => {
@@ -1138,15 +1143,18 @@ describe('Server-side content inlining', () => {
   });
 
   for (const directive of ['private', 'no-cache', 'no-store']) {
-    it(`does not cache a composed response containing a ${directive} dependency`, async () => {
+    it(`does not propagate a ${directive} dependency cache directive to the parent response`, async () => {
       const fixture = setup({ inlineHeader: true }, {
         config: {
-          headers: { '/nav': [{ key: 'cache-control', value: directive }] },
+          headers: {
+            '/': [{ key: 'cache-control', value: 'public, max-age=600' }],
+            '/nav': [{ key: 'cache-control', value: directive }],
+          },
         },
       });
       const { res, document } = await run(fixture);
       assert.ok(document.querySelector('header h1'));
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+      assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=600');
       assert.strictEqual(res.headers.get('x-warning'), undefined);
     });
   }
@@ -1160,7 +1168,7 @@ describe('Server-side content inlining', () => {
     ['network error', new Error('connection lost')],
     ['parse error', { status: 200, body: 42, headers: new Map() }],
   ]) {
-    it(`preserves original content and disables caching for a ${name} dependency`, async () => {
+    it(`preserves original content and cache headers for a ${name} dependency`, async () => {
       const fixture = setup({ inlineHeader: true, inlineFragments: true }, {
         config: {
           headers: {
@@ -1184,13 +1192,12 @@ describe('Server-side content inlining', () => {
       assert.match(document.querySelector('.fragment').getAttribute('data-error'), /failed to inline \/broken:/);
       assert.strictEqual(res.headers.get('x-warning'), undefined);
       assert.strictEqual(res.headers.get('x-inline-error'), undefined);
-      assert.strictEqual(res.headers.get('cache-control'), 'no-store');
-      for (const header of [
-        'surrogate-control', 'cdn-cache-control', 'cloudflare-cdn-cache-control',
-        'edge-control', 'expires',
-      ]) {
-        assert.strictEqual(res.headers.get(header), undefined);
-      }
+      assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=600');
+      assert.strictEqual(res.headers.get('surrogate-control'), 'max-age=600');
+      assert.strictEqual(res.headers.get('cdn-cache-control'), 'max-age=600');
+      assert.strictEqual(res.headers.get('cloudflare-cdn-cache-control'), 'max-age=600');
+      assert.strictEqual(res.headers.get('edge-control'), 'max-age=600');
+      assert.strictEqual(res.headers.get('expires'), NEWER);
       assert.ok(fixture.warnings.some((warning) => warning.includes('failed to inline')));
     });
   }
@@ -1218,7 +1225,7 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(document.querySelector('main > div[data-error]'), null);
     assert.strictEqual(res.headers.get('x-warning'), undefined);
     assert.strictEqual(res.headers.get('x-inline-error'), undefined);
-    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
   it('persists the full diagnostic in an HTML-safe data-error attribute', async () => {
@@ -1261,7 +1268,7 @@ describe('Server-side content inlining', () => {
     assert.deepStrictEqual(fixture.warnings, ['failed to inline /broken: failed to parse resource']);
     assert.strictEqual(broken.properties.dataError, 'failed to inline /broken: failed to parse resource');
     assert.strictEqual(res.headers.get('x-warning'), undefined);
-    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
   it('rejects external header locations without making an external fetch', async () => {
@@ -1283,7 +1290,7 @@ describe('Server-side content inlining', () => {
     const { res, document } = await run(fixture);
     assert.strictEqual(document.querySelector('header').children.length, 0);
     assert.match(document.querySelector('header').getAttribute('data-error'), /failed to inline \/nav:/);
-    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
   });
 
   it('reports malformed paths without failing the parent page', async () => {

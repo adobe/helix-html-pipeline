@@ -1,6 +1,6 @@
 # Page with inline fragments
 
-[/inlines/fragments/content](/inlines/fragments/content)
+[/fragments/fragment](/fragments/fragment)
 
 ---
 
