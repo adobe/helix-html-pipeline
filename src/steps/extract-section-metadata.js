@@ -21,7 +21,7 @@ import { getAbsoluteUrl, toBlockCSSClassNames, toSectionId } from './utils.js';
  * @param {PipelineSiteConfig} config
  * @returns {boolean}
  */
-export function isSectionMetadataEnabled(config) {
+function isSectionMetadataEnabled(config) {
   const { version } = config.features?.rendering ?? {};
   if (version !== undefined) {
     return version >= 2;
