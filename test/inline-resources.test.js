@@ -98,8 +98,8 @@ describe('Server-side content inlining', () => {
     [1, undefined, false],
     [1, '2026-05-01', false],
     [1.9, '2026-05-01', false],
-    [undefined, undefined, true],
-    [undefined, '2026-04-30', true],
+    [undefined, undefined, false],
+    [undefined, '2026-04-30', false],
     [undefined, '2026-05-01', true],
     [2, '2026-04-30', true],
     [3, '2026-04-30', true],
@@ -122,27 +122,27 @@ describe('Server-side content inlining', () => {
     });
   }
 
-  describe('without server-side section metadata processing', () => {
+  describe('with server-side section metadata processing', () => {
     const metadata = '| Section Metadata | |\n| --- | --- |\n| Style | Dark |\n';
 
-    it('discards shared fragment section metadata blocks', async () => {
-      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-04-30' } });
+    it('discards shared fragment section metadata', async () => {
+      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-05-01' } });
       fixture.put('/index.md', `# Parent\n\n${fragmentBlock()}\n${metadata}`);
       fixture.put('/fragments/card.md', `# Card\n\n${metadata.replace('Dark', 'Light')}`);
       const { document } = await run(fixture);
       assert.ok(document.querySelector('main > div > h1#card'));
-      const blocks = [...document.querySelectorAll('.section-metadata')];
-      assert.strictEqual(blocks.length, 1);
-      assert.match(blocks[0].textContent, /Dark/);
+      assert.ok(document.querySelector('main > div.dark > h1#card'));
+      assert.strictEqual(document.querySelector('.section-metadata'), null);
+      assert.strictEqual(document.querySelector('main > div.light'), null);
     });
 
-    it('keeps standalone fragment section metadata blocks for client-side processing', async () => {
-      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-04-30' } });
+    it('keeps standalone fragment section metadata', async () => {
+      const fixture = setup({ version: undefined, inlineFragments: true }, { config: { created: '2026-05-01' } });
       fixture.put('/index.md', fragmentBlock());
       fixture.put('/fragments/card.md', `# Card\n\n${metadata}`);
       const { document } = await run(fixture);
-      assert.ok(document.querySelector('main > div > h1#card'));
-      assert.match(document.querySelector('main > div > .section-metadata').textContent, /Dark/);
+      assert.ok(document.querySelector('main > div.dark > h1#card'));
+      assert.strictEqual(document.querySelector('.section-metadata'), null);
     });
   });
 
@@ -317,7 +317,7 @@ describe('Server-side content inlining', () => {
 
     for (const limit of [0, -1, 1.5, '10', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
       for (const enabled of [false, true]) {
-        it(`${enabled ? 'warns and defaults to 10 for' : 'ignores'} invalid limit ${String(limit)} with inlining ${enabled}`, async () => {
+        it(`${enabled ? 'defaults to 10 without warning for' : 'ignores'} invalid limit ${String(limit)} with inlining ${enabled}`, async () => {
           const fixture = setup({
             inlineHeader: enabled, inlineFooter: enabled, inlineFragments: enabled,
           }, {
@@ -331,9 +331,7 @@ describe('Server-side content inlining', () => {
           assert.strictEqual(document.querySelectorAll('main h1#card').length, enabled ? 10 : 0);
           assert.strictEqual(document.querySelectorAll('.fragment').length, enabled ? 1 : 11);
           assert.strictEqual(fixture.loads.length, enabled ? 4 : 1);
-          assert.deepStrictEqual(fixture.warnings, enabled ? [
-            `invalid limits.rendering.maxFragments value: ${limit}. using default: 10`,
-          ] : []);
+          assert.deepStrictEqual(fixture.warnings, []);
           assert.strictEqual(res.headers.get('x-error'), undefined);
           assert.strictEqual(document.querySelector('[data-error]'), null);
           assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
@@ -965,7 +963,7 @@ describe('Server-side content inlining', () => {
     });
 
     for (const limit of [0, -1, 1.5, '2', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
-      it(`warns and defaults to two levels for invalid override ${String(limit)}`, async () => {
+      it(`defaults to two levels without warning for invalid override ${String(limit)}`, async () => {
         const fixture = setup({ inlineFragments: true }, {
           config: { limits: { rendering: { maxFragmentLevels: limit } } },
         });
@@ -974,9 +972,7 @@ describe('Server-side content inlining', () => {
         const { res, document } = await run(fixture);
         assert.strictEqual(res.status, 200);
         assert.ok(document.querySelector('h1#nested'));
-        assert.deepStrictEqual(fixture.warnings, [
-          `invalid limits.rendering.maxFragmentLevels value: ${limit}. using default: 2`,
-        ]);
+        assert.deepStrictEqual(fixture.warnings, []);
         assert.strictEqual(document.querySelector('[data-error]'), null);
         assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
       });
@@ -1104,14 +1100,42 @@ describe('Server-side content inlining', () => {
     assert.ok(res.headers.get('x-surrogate-key').split(' ').includes(hash));
   });
 
-  it('does not inline a dependency folder-mapped to code-bus content', async () => {
+  for (const body of [
+    '<html><body><main><div><h1>Code content</h1></div></main></body></html>',
+    '<div><h1>Code content</h1></div>',
+  ]) {
+    it(`inlines HTML folder-mapped to the code bus: ${body}`, async () => {
+      const fixture = setup({ inlineHeader: true, inlineFragments: true }, {
+        config: {
+          folders: { '/virtual': '/raw.html' },
+          metadata: { live: { data: { '/': [{ key: 'nav', value: '/virtual' }] } } },
+        },
+      });
+      fixture.put('/index.md', fragmentBlock('/virtual'));
+      fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.html', {
+        status: 200,
+        body,
+        headers: new Map([['last-modified', NEWER]]),
+      });
+      const { res, document } = await run(fixture);
+      assert.strictEqual(document.querySelector('main > div > h1').textContent, 'Code content');
+      assert.strictEqual(document.querySelector('header > div > h1').textContent, 'Code content');
+      assert.strictEqual(document.querySelector('[data-error]'), null);
+      assert.strictEqual(document.querySelector('.fragment'), null);
+      assert.strictEqual(res.headers.get('last-modified'), NEWER);
+      assert.strictEqual(fixture.loads.filter((load) => load.endsWith('/raw.html')).length, 1);
+      assert.ok(res.headers.get('x-surrogate-key').split(' ').includes('main--repo--owner_code'));
+    });
+  }
+
+  it('does not inline a dependency folder-mapped to non-HTML code-bus content', async () => {
     const fixture = setup({ inlineFragments: true }, {
-      config: { folders: { '/virtual': '/raw.html' } },
+      config: { folders: { '/virtual': '/raw.json' } },
     });
     fixture.put('/index.md', fragmentBlock('/virtual'));
-    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.html', {
+    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.json', {
       status: 200,
-      body: '<html><body><main>Code content</main></body></html>',
+      body: '{"content":"Code content"}',
       headers: new Map([['last-modified', DATE]]),
     });
     const { res, document } = await run(fixture);
@@ -1242,6 +1266,18 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
 
+  it('reports the status when a failed dependency has no error message', async () => {
+    const fixture = setup({ inlineHeader: true });
+    const { res } = await run(fixture);
+    const header = h('header');
+    res.document = { type: 'root', children: [h('body', [header, h('main')])] };
+    await inlineResources(fixture.state, fixture.req, res, async () => ({ status: 503 }));
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(header.children.length, 0);
+    assert.strictEqual(header.properties.dataError, 'failed to inline /nav: unexpected response: 503');
+    assert.deepStrictEqual(fixture.warnings, ['failed to inline /nav: unexpected response: 503']);
+  });
+
   it('isolates a thrown dependency error while retaining the block and inlining successful siblings', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '# Parent\n');
@@ -1328,17 +1364,29 @@ describe('Server-side content inlining', () => {
     });
   }
 
+  it('accepts string feature flags without treating "false" as enabled', async () => {
+    const fixture = setup({
+      inlineHeader: 'true', inlineFooter: 'false', inlineFragments: 'true',
+    });
+    const { document } = await run(fixture);
+    assert.ok(document.querySelector('header h1'));
+    assert.strictEqual(document.querySelector('footer h1'), null);
+    assert.ok(document.querySelector('main h1#card'));
+    assert.strictEqual(document.querySelector('.fragment'), null);
+    assert.deepStrictEqual(fixture.warnings, []);
+  });
+
   for (const rendering of [
-    { inlineHeader: 'true' },
+    { inlineHeader: 'yes' },
     { inlineFooter: 1 },
-    { inlineFragments: 'true' },
+    { inlineFragments: 'TRUE' },
     { inlineFragments: null },
     { inlineFragments: [] },
     { inlineFragments: 1 },
     { inlineFragments: {} },
     { inlineFragments: { paths: ['/fragments/'] } },
   ]) {
-    it(`warns and skips all inlining for invalid configuration: ${JSON.stringify(rendering)}`, async () => {
+    it(`ignores a non-true flag without disabling other inlining: ${JSON.stringify(rendering)}`, async () => {
       const fixture = setup({
         inlineHeader: true, inlineFooter: true, inlineFragments: true, ...rendering,
       });
@@ -1346,14 +1394,12 @@ describe('Server-side content inlining', () => {
       const [name] = Object.keys(rendering);
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.headers.get('x-error'), undefined);
-      assert.strictEqual(document.querySelector('header h1'), null);
-      assert.strictEqual(document.querySelector('footer h1'), null);
-      assert.strictEqual(document.querySelector('h1#card'), null);
-      assert.ok(document.querySelector('.fragment'));
-      assert.strictEqual(fixture.loads.length, 1);
-      assert.deepStrictEqual(fixture.warnings, [
-        `invalid features.rendering.${name} value: ${rendering[name]}. skipping inlining`,
-      ]);
+      assert.strictEqual(document.querySelectorAll('header h1').length, name === 'inlineHeader' ? 0 : 1);
+      assert.strictEqual(document.querySelectorAll('footer h1').length, name === 'inlineFooter' ? 0 : 1);
+      assert.strictEqual(document.querySelectorAll('h1#card').length, name === 'inlineFragments' ? 0 : 1);
+      assert.strictEqual(document.querySelectorAll('.fragment').length, name === 'inlineFragments' ? 1 : 0);
+      assert.strictEqual(fixture.loads.length, 3);
+      assert.deepStrictEqual(fixture.warnings, []);
     });
   }
 });

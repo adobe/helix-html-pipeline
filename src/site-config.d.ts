@@ -43,19 +43,22 @@ export interface SiteFeatures {
   rendering?: {
     /**
      * Rendering version. Version 2 enables server-side section metadata processing.
-     * Fragment inlining is available unless the version is explicitly set below 2.
+     * Without an explicit version, sites created on or after May 1, 2026 enable it.
+     * Fragment inlining requires server-side section metadata processing.
      */
     version?: number;
     /**
      * Inline header content from nav metadata, falling back to /nav. Default: false.
      */
-    inlineHeader?: boolean;
+    inlineHeader?: boolean | 'true' | 'false';
     /**
      * Inline footer content from footer metadata, falling back to /footer. Default: false.
      */
-    inlineFooter?: boolean;
+    inlineFooter?: boolean | 'true' | 'false';
     /**
      * Inline fragment blocks with root-relative paths. Default: false.
+     * Requires server-side section metadata processing (rendering version 2 or newer,
+     * or no explicit version and a site creation date on or after May 1, 2026).
      * Generic link-only paragraphs require /fragments/ in their root-relative path
      * and are normalized to fragment blocks before inlining.
      * Standalone fragment blocks replace their parent section with fragment sections.
@@ -64,7 +67,7 @@ export interface SiteFeatures {
      * Fragments can inline further fragments within the shared occurrence and level limits.
      * Blocks physically nested inside other blocks and links embedded in prose remain client-rendered.
      */
-    inlineFragments?: boolean;
+    inlineFragments?: boolean | 'true' | 'false';
   };
 }
 export interface SiteLimits {
@@ -72,14 +75,14 @@ export interface SiteLimits {
     /**
      * Maximum eligible fragment occurrences across the entire page, including sub-fragments. Default: 10.
      * Positive integer. Disable fragment inlining with inlineFragments: false. Headers/footer do not count.
-     * When fragment inlining runs, invalid overrides log a warning and use the default.
+     * When fragment inlining runs, invalid overrides log at debug level and use the default.
      * Root-page occurrences take priority; sub-fragments use remaining slots. Repeated and failed loads count.
      * Excess blocks remain client-rendered.
      */
     maxFragments?: number;
     /**
      * Maximum fragment inlining levels. Default: 2 (page -> fragment -> sub-fragment).
-     * Positive integer. Invalid active overrides log a warning and use the default.
+     * Positive integer. Invalid active overrides log at debug level and use the default.
      * Deeper references remain client-loadable fragment blocks. Headers/footer do not expand fragments.
      */
     maxFragmentLevels?: number;
