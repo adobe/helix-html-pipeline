@@ -65,19 +65,10 @@ export default async function inlineResources(state, req, res, renderDependency)
   const config = state.config.features?.rendering || {};
   const inlineFragments = String(config.inlineFragments) === 'true'
     && isSectionMetadataEnabled(state.config);
-  const limits = { maxFragments: 10, maxFragmentLevels: 2 };
-  if (inlineFragments) {
-    for (const name of Object.keys(limits)) {
-      const value = state.config.limits?.rendering?.[name];
-      if (value !== undefined) {
-        if (Number.isSafeInteger(value) && value > 0) {
-          limits[name] = value;
-        } else {
-          state.log.debug(`invalid limits.rendering.${name} value: ${value}. using default: ${limits[name]}`);
-        }
-      }
-    }
-  }
+  const limits = {
+    maxFragments: state.config.limits?.rendering?.maxFragments ?? 10,
+    maxFragmentLevels: state.config.limits?.rendering?.maxFragmentLevels ?? 2,
+  };
 
   const dependencies = new Map();
   const keys = [];

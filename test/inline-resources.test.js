@@ -173,7 +173,7 @@ describe('Server-side content inlining', () => {
   });
 
   describe('Fragment inline limit', () => {
-    for (const limits of [{}, { rendering: {} }]) {
+    for (const limits of [{}, { rendering: {} }, { rendering: { maxFragments: null } }]) {
       it(`defaults to 10 with incomplete limits configuration ${JSON.stringify(limits)}`, async () => {
         const fixture = setup({ inlineFragments: true }, {
           config: { limits },
@@ -315,29 +315,20 @@ describe('Server-side content inlining', () => {
       });
     }
 
-    for (const limit of [0, -1, 1.5, '10', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
-      for (const enabled of [false, true]) {
-        it(`${enabled ? 'defaults to 10 without warning for' : 'ignores'} invalid limit ${String(limit)} with inlining ${enabled}`, async () => {
-          const fixture = setup({
-            inlineHeader: enabled, inlineFooter: enabled, inlineFragments: enabled,
-          }, {
-            config: { limits: { rendering: { maxFragments: limit } } },
-          });
-          fixture.put('/index.md', Array(11).fill(fragmentBlock()).join('\n'));
-          const { res, document } = await run(fixture);
-          assert.strictEqual(res.status, 200);
-          assert.strictEqual(document.querySelectorAll('header h1').length, enabled ? 1 : 0);
-          assert.strictEqual(document.querySelectorAll('footer h1').length, enabled ? 1 : 0);
-          assert.strictEqual(document.querySelectorAll('main h1#card').length, enabled ? 10 : 0);
-          assert.strictEqual(document.querySelectorAll('.fragment').length, enabled ? 1 : 11);
-          assert.strictEqual(fixture.loads.length, enabled ? 4 : 1);
-          assert.deepStrictEqual(fixture.warnings, []);
-          assert.strictEqual(res.headers.get('x-error'), undefined);
-          assert.strictEqual(document.querySelector('[data-error]'), null);
-          assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
-        });
-      }
-    }
+    it('uses a zero fragment limit without disabling header or footer inlining', async () => {
+      const fixture = setup({
+        inlineHeader: true, inlineFooter: true, inlineFragments: true,
+      }, {
+        config: { limits: { rendering: { maxFragments: 0 } } },
+      });
+      const { document } = await run(fixture);
+      assert.ok(document.querySelector('header h1'));
+      assert.ok(document.querySelector('footer h1'));
+      assert.strictEqual(document.querySelector('main h1#card'), null);
+      assert.ok(document.querySelector('.fragment a[href="/fragments/card"]'));
+      assert.strictEqual(fixture.loads.length, 3);
+      assert.deepStrictEqual(fixture.warnings, []);
+    });
   });
 
   describe('Generic link and fragment block HTML parity', () => {
@@ -782,7 +773,7 @@ describe('Server-side content inlining', () => {
   });
 
   describe('Nested fragment inlining', () => {
-    for (const override of [undefined, 1, 2, 3]) {
+    for (const override of [undefined, null, 0, 1, 2, 3]) {
       it(`inlines exactly ${override ?? 2} fragment levels with override ${override}`, async () => {
         const fixture = setup({ inlineFragments: true }, {
           config: { limits: { rendering: { maxFragmentLevels: override } } },
@@ -961,22 +952,6 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(document.querySelector('.fragment a').getAttribute('href'), '/fragments/deep');
       assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/deep.md')));
     });
-
-    for (const limit of [0, -1, 1.5, '2', null, false, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
-      it(`defaults to two levels without warning for invalid override ${String(limit)}`, async () => {
-        const fixture = setup({ inlineFragments: true }, {
-          config: { limits: { rendering: { maxFragmentLevels: limit } } },
-        });
-        fixture.put('/fragments/card.md', fragmentBlock('/fragments/nested'));
-        fixture.put('/fragments/nested.md', '# Nested\n');
-        const { res, document } = await run(fixture);
-        assert.strictEqual(res.status, 200);
-        assert.ok(document.querySelector('h1#nested'));
-        assert.deepStrictEqual(fixture.warnings, []);
-        assert.strictEqual(document.querySelector('[data-error]'), null);
-        assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
-      });
-    }
 
     for (const rendering of [{ inlineFragments: false }, { inlineFragments: true, version: 1 }]) {
       it(`ignores the level override when fragment inlining is inactive: ${JSON.stringify(rendering)}`, async () => {

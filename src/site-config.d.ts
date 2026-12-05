@@ -74,15 +74,16 @@ export interface SiteLimits {
   rendering?: {
     /**
      * Maximum eligible fragment occurrences across the entire page, including sub-fragments. Default: 10.
-     * Positive integer. Disable fragment inlining with inlineFragments: false. Headers/footer do not count.
-     * When fragment inlining runs, invalid overrides log at debug level and use the default.
+     * Non-negative integer. Zero leaves all fragments client-rendered. Headers/footer do not count.
+     * Null or missing values use the default; supplied values are not validated.
      * Root-page occurrences take priority; sub-fragments use remaining slots. Repeated and failed loads count.
      * Excess blocks remain client-rendered.
      */
     maxFragments?: number;
     /**
      * Maximum fragment inlining levels. Default: 2 (page -> fragment -> sub-fragment).
-     * Positive integer. Invalid active overrides log at debug level and use the default.
+     * Non-negative integer. Zero leaves all fragments client-rendered.
+     * Null or missing values use the default; supplied values are not validated.
      * Deeper references remain client-loadable fragment blocks. Headers/footer do not expand fragments.
      */
     maxFragmentLevels?: number;
