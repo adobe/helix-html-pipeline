@@ -1,3 +1,10 @@
+## [6.33.18](https://github.com/adobe/helix-html-pipeline/compare/v6.33.17...v6.33.18) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @adobe/mdast-util-gridtables to v4.0.27 ([#1178](https://github.com/adobe/helix-html-pipeline/issues/1178)) ([a687c6f](https://github.com/adobe/helix-html-pipeline/commit/a687c6f5ae23ef5c7dc2c595c723887ba395eed2))
+
 ## [6.33.17](https://github.com/adobe/helix-html-pipeline/compare/v6.33.16...v6.33.17) (2026-12-02)
 
 
