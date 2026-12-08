@@ -59,13 +59,14 @@ export interface SiteFeatures {
      * Inline fragment blocks with root-relative paths. Default: false.
      * Requires server-side section metadata processing (rendering version 2 or newer,
      * or no explicit version and a site creation date on or after May 1, 2026).
-     * Generic link-only paragraphs require /fragments/ in their root-relative path
-     * and are normalized to fragment blocks before inlining.
+     * Generic link-only paragraphs (in a section or a block cell) require /fragments/ in their
+     * root-relative path and are normalized to fragment blocks before inlining.
      * Standalone fragment blocks replace their parent section with fragment sections.
-     * Shared blocks insert content from all fragment sections, preserving parent section metadata.
-     * Shared fragment section wrappers and metadata are discarded; decoration wrappers may differ.
-     * Fragment blocks and links inside inlined content remain client-rendered.
-     * Blocks physically nested inside other blocks and links embedded in prose remain client-rendered.
+     * Shared blocks, and fragment blocks nested in other blocks (e.g. columns), insert content
+     * from all fragment sections; the fragment's section wrappers and metadata are discarded.
+     * Folder-mapped and code-bus resources are not inlined.
+     * Fragment blocks and links inside inlined content, and links embedded in prose,
+     * remain client-rendered.
      */
     inlineFragments?: boolean | 'true' | 'false';
   };

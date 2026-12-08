@@ -14,7 +14,6 @@ import { JSDOM } from 'jsdom';
 import { h } from 'hastscript';
 import { htmlPipe, PipelineRequest, PipelineState } from '../src/index.js';
 import inlineResources from '../src/steps/inline-resources.js';
-import { contentSecurityPolicyOnAST } from '../src/steps/csp.js';
 import { computeContentPathKey } from '../src/steps/set-x-surrogate-key-header.js';
 import { StaticS3Loader } from './StaticS3Loader.js';
 
@@ -603,13 +602,16 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 1);
   });
 
-  it('ignores generic links inside unrelated block cells', async () => {
+  it('inlines link-only fragment cells of a block, flattening the fragment content', async () => {
     const fixture = setup({ inlineFragments: true });
-    fixture.put('/index.md', `# Parent\n\n| Cards |\n| --- |\n| ${fragmentLink()} |\n`);
+    fixture.put('/index.md', `# Parent\n\n| Columns | |\n| --- | --- |\n| ${fragmentLink()} | Before ${fragmentLink('/fragments/other')} after |\n`);
+    fixture.put('/fragments/card.md', '# Card\n\n---\n\nSecond\n');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('.cards a[href="/fragments/card"]'));
-    assert.strictEqual(document.querySelector('.cards h1#card'), null);
-    assert.strictEqual(fixture.loads.length, 1);
+    const cells = document.querySelectorAll('.columns > div > div');
+    assert.deepStrictEqual([...cells[0].children].map((node) => node.tagName), ['H1', 'P']);
+    assert.strictEqual(cells[0].querySelector('.fragment'), null);
+    assert.ok(cells[1].querySelector('a[href="/fragments/other"]'));
+    assert.strictEqual(fixture.loads.length, 2);
   });
 
   it('leaves paragraphs with multiple links, empty paragraphs, and anchors without href unchanged', async () => {
@@ -870,20 +872,6 @@ describe('Server-side content inlining', () => {
       assert.strictEqual(fixture.loads.length, 2);
       assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
     });
-
-    it('does not enable child inlining after a dependency is folder-mapped', async () => {
-      const fixture = setup({ inlineFragments: true }, {
-        config: { folders: { '/virtual': '/fragments/nested' } },
-      });
-      fixture.put('/index.md', fragmentBlock('/virtual'));
-      fixture.put('/fragments/nested.md', `# Nested\n\n---\n\n${fragmentLink('/fragments/deep')}`);
-      fixture.put('/fragments/deep.md', '# Deep\n');
-      const { document } = await run(fixture);
-      assert.ok(document.querySelector('h1#nested'));
-      assert.strictEqual(document.querySelector('h1#deep'), null);
-      assert.ok(document.querySelector('p > a[href="/fragments/deep"]'));
-      assert.ok(!fixture.loads.some((load) => load.endsWith('/fragments/deep.md')));
-    });
   });
 
   it('does not expand external or protocol-relative links', async () => {
@@ -905,25 +893,27 @@ describe('Server-side content inlining', () => {
     });
   }
 
-  it('retains authored fragment blocks nested inside another block', async () => {
+  it('inlines fragment blocks nested inside another block and counts them toward the limit', async () => {
     const fixture = setup({ inlineFragments: true }, {
       config: { limits: { rendering: { maxFragments: 1 } } },
     });
     fixture.put('/index.md', '# Parent\n');
+    fixture.put('/fragments/card.md', '# Card\n\n---\n\nSecond\n');
     const { res } = await run(fixture);
     // Markdown table conversion does not create nested blocks; test the rendered HAST directly.
     const nested = h('div.fragment', [
       h('div', [h('div', [h('a', { href: '/fragments/card' }, '/fragments/card')])]),
     ]);
-    const cards = h('div.cards', [h('div', [h('div', [nested])])]);
+    const cell = h('div', [nested]);
+    const columns = h('div.columns', [h('div', [cell])]);
     const sibling = h('div.fragment', [
       h('div', [h('div', [h('a', { href: '/fragments/card' }, '/fragments/card')])]),
     ]);
-    const section = h('div', [cards, sibling]);
+    const section = h('div', [columns, sibling]);
     res.document = { type: 'root', children: [h('main', [section])] };
     await inlineResources(fixture.state, fixture.req, res, htmlPipe);
-    assert.strictEqual(cards.children[0].children[0].children[0], nested);
-    assert.ok(section.children.some((node) => node.tagName === 'h1' && node.properties.id === 'card'));
+    assert.deepStrictEqual(cell.children.filter((node) => node.type === 'element').map((node) => node.tagName), ['h1', 'p']);
+    assert.ok(section.children.includes(sibling));
     assert.strictEqual(fixture.loads.length, 2);
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
@@ -981,127 +971,32 @@ describe('Server-side content inlining', () => {
     assert.ok(fixture.loads.every((load) => load.includes('/preview/')));
   });
 
-  it('applies folder mapping to dependencies and includes mapped and original keys', async () => {
-    const fixture = setup({ inlineFragments: true }, {
-      config: { folders: { '/virtual': '/fragments/card' } },
-    });
-    fixture.put('/index.md', fragmentBlock('/virtual'));
-    const { res, document } = await run(fixture);
-    assert.ok(document.querySelector('h1#card'));
-    const hash = await computeContentPathKey({
-      contentBusId: 'content-id', info: { path: '/virtual' },
-    });
-    assert.ok(res.headers.get('x-surrogate-key').split(' ').includes(hash));
-  });
-
-  for (const body of [
-    '<html><body><main><div><h1>Code content</h1></div></main></body></html>',
-    '<div><h1>Code content</h1></div>',
-  ]) {
-    it(`inlines HTML folder-mapped to the code bus: ${body}`, async () => {
+  for (const [name, target] of [['content-bus', '/fragments/card'], ['code-bus', '/raw.html']]) {
+    it(`does not inline a ${name} folder-mapped dependency`, async () => {
       const fixture = setup({ inlineHeader: true, inlineFragments: true }, {
         config: {
-          folders: { '/virtual': '/raw.html' },
+          folders: { '/virtual': target },
           metadata: { live: { data: { '/': [{ key: 'nav', value: '/virtual' }] } } },
         },
       });
       fixture.put('/index.md', fragmentBlock('/virtual'));
       fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.html', {
         status: 200,
-        body,
+        body: '<main><div><h1>Code content</h1></div></main>',
         headers: new Map([['last-modified', NEWER]]),
       });
       const { res, document } = await run(fixture);
-      assert.strictEqual(document.querySelector('main > div > h1').textContent, 'Code content');
-      assert.strictEqual(document.querySelector('header > div > h1').textContent, 'Code content');
-      assert.strictEqual(document.querySelector('[data-error]'), null);
-      assert.strictEqual(document.querySelector('.fragment'), null);
-      assert.strictEqual(res.headers.get('last-modified'), NEWER);
-      assert.strictEqual(fixture.loads.filter((load) => load.endsWith('/raw.html')).length, 1);
-      assert.ok(res.headers.get('x-surrogate-key').split(' ').includes('main--repo--owner_code'));
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(document.querySelector('header').children.length, 0);
+      assert.match(document.querySelector('header').getAttribute('data-error'), /folder-mapped resources are not supported/);
+      assert.ok(document.querySelector('.fragment a[href="/virtual"]'));
+      assert.match(document.querySelector('.fragment').getAttribute('data-error'), /folder-mapped resources are not supported/);
+      assert.ok(!res.body.includes('Code content'));
+      assert.strictEqual(document.querySelector('h1#card'), null);
+      assert.strictEqual(res.headers.get('last-modified'), DATE);
+      assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
     });
   }
-
-  it('discards raw code-bus section metadata from a shared fragment', async () => {
-    const fixture = setup({ inlineFragments: true }, {
-      config: { folders: { '/virtual': '/raw.html' } },
-    });
-    fixture.put('/index.md', `# Parent\n\n${fragmentBlock('/virtual')}`);
-    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.html', {
-      status: 200,
-      body: '<main><div><h2>Child</h2><div class="section-metadata"><div><div>Style</div><div>Dark</div></div></div></div></main>',
-      headers: new Map([['last-modified', DATE]]),
-    });
-    const { document } = await run(fixture);
-    assert.strictEqual(document.querySelector('main > div > h2').textContent, 'Child');
-    assert.strictEqual(document.querySelector('.section-metadata'), null);
-  });
-
-  it('supports AST nonce generation without a pipeline state', async () => {
-    const { res } = await run(setup());
-    res.headers.set('content-security-policy', "script-src 'nonce-aem'");
-    const script = h('script', { nonce: 'aem' }, 'example()');
-    contentSecurityPolicyOnAST(res, { type: 'root', children: [script] });
-    assert.notStrictEqual(script.properties.nonce, 'aem');
-    assert.strictEqual(res.headers.get('content-security-policy'), `script-src 'nonce-${script.properties.nonce}'`);
-  });
-
-  it('reuses the parent CSP nonce for all inlined code dependencies', async () => {
-    const fixture = setup({
-      inlineHeader: true, inlineFooter: true, inlineFragments: true,
-    }, {
-      config: {
-        folders: { '/virtual': '/raw.html', '/fragments/nested': '/nested.html' },
-        metadata: {
-          live: { data: { '/': [{ key: 'nav', value: '/virtual' }, { key: 'footer', value: '/virtual' }] } },
-        },
-        headers: {
-          '/**': [{ key: 'content-security-policy', value: "script-src 'nonce-aem'; style-src 'nonce-aem'" }],
-        },
-        head: { html: '<script nonce="aem" src="/parent.js"></script><style nonce="aem">body { color: black }</style>' },
-      },
-    });
-    fixture.put('/index.md', `${fragmentBlock('/virtual')}\n\n---\n\n${fragmentBlock('/fragments/nested')}`);
-    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.html', {
-      status: 200,
-      body: '<main><div><script nonce="aem" src="/child.js"></script><style nonce="aem">p { color: blue }</style></div><div><div class="fragment"><div><div><a href="/fragments/nested">Nested</a></div></div></div></div></main>',
-      headers: new Map([['last-modified', DATE]]),
-    });
-    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/nested.html', {
-      status: 200,
-      body: '<main><div><script nonce="aem" src="/nested.js"></script><style nonce="aem">h1 { color: red }</style></div></main>',
-      headers: new Map([['last-modified', DATE]]),
-    });
-    const { document, res } = await run(fixture);
-    const { nonce } = document.querySelector('head script');
-    assert.notStrictEqual(nonce, 'aem');
-    assert.ok(res.headers.get('content-security-policy').includes(`'nonce-${nonce}'`));
-    assert.strictEqual(document.querySelectorAll('script[nonce]').length, 5);
-    assert.strictEqual(document.querySelectorAll('style[nonce]').length, 5);
-    for (const element of document.querySelectorAll('script[nonce], style[nonce]')) {
-      assert.strictEqual(element.nonce, nonce);
-    }
-    assert.strictEqual(document.querySelectorAll('main script[src="/nested.js"]').length, 1);
-    assert.strictEqual(document.querySelector('header script[src="/nested.js"]'), null);
-    assert.strictEqual(fixture.loads.filter((load) => load.endsWith('/raw.html')).length, 1);
-  });
-
-  it('does not inline a dependency folder-mapped to non-HTML code-bus content', async () => {
-    const fixture = setup({ inlineFragments: true }, {
-      config: { folders: { '/virtual': '/raw.json' } },
-    });
-    fixture.put('/index.md', fragmentBlock('/virtual'));
-    fixture.s3Loader.reply('helix-code-bus', 'owner/repo/main/raw.json', {
-      status: 200,
-      body: '{"content":"Code content"}',
-      headers: new Map([['last-modified', DATE]]),
-    });
-    const { res, document } = await run(fixture);
-    assert.ok(document.querySelector('a[href="/virtual"]'));
-    assert.ok(!res.body.includes('Code content'));
-    assert.ok(document.querySelector('.fragment').getAttribute('data-error'));
-    assert.notStrictEqual(res.headers.get('cache-control'), 'no-store');
-  });
 
   it('includes dependency-specific metadata last-modified without changing the parent title', async () => {
     const fixture = setup({ inlineHeader: true }, {

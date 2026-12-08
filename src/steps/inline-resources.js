@@ -12,8 +12,6 @@
 import { h } from 'hastscript';
 import { select } from 'hast-util-select';
 import { toString } from 'hast-util-to-string';
-import rehypeParse from 'rehype-parse';
-import { unified } from 'unified';
 import { CONTINUE, SKIP, visitParents } from 'unist-util-visit-parents';
 import { PipelineState } from '../PipelineState.js';
 import { PipelineRequest } from '../PipelineRequest.js';
@@ -47,15 +45,6 @@ function shouldInlineFragmentLink(path) {
   return isRootRelative(path) && path.split(/[?#]/)[0].includes('/fragments/');
 }
 
-function getFragmentLimit(state, name, fallback) {
-  const value = state.config.limits?.rendering?.[name] ?? fallback;
-  if (Number.isSafeInteger(value) && value >= 0) {
-    return value;
-  }
-  state.log.debug(`invalid limits.rendering.${name} value: ${value}. using default: ${fallback}`);
-  return fallback;
-}
-
 /**
  * Inlines already-rendered content without changing the parent page's metadata.
  * Dependencies are rendered without further inlining. The configured occurrence limit applies
@@ -70,13 +59,17 @@ export default async function inlineResources(state, req, res, renderDependency)
   if (req.method !== 'GET' || res.status !== 200 || state.info.selector === 'plain') {
     return;
   }
-  const config = state.config.features?.rendering || {};
-  const inlineFragments = String(config.inlineFragments) === 'true'
+  const renderingConfig = state.config.features?.rendering || {};
+  const inlineFragments = String(renderingConfig.inlineFragments) === 'true'
     && isSectionMetadataEnabled(state.config);
-  const maxFragments = getFragmentLimit(state, 'maxFragments', 10);
+  let maxFragments = state.config.limits?.rendering?.maxFragments ?? 10;
+  if (!Number.isSafeInteger(maxFragments) || maxFragments < 0) {
+    state.log.debug(`invalid limits.rendering.maxFragments value: ${maxFragments}. using default: 10`);
+    maxFragments = 10;
+  }
 
   const dependencies = new Map();
-  const keys = [];
+  const keys = new Set();
   let fragmentCount = 0;
   const fail = (path, message) => {
     const error = `failed to inline ${path}: ${message}`;
@@ -88,19 +81,18 @@ export default async function inlineResources(state, req, res, renderDependency)
     const child = new PipelineState({
       ...state,
       path: url.pathname,
-      // Folder mapping can replace the plain selector, so also disable child inlining.
       config: {
         ...state.config,
         features: {
           ...state.config.features,
           rendering: {
-            ...config, inlineHeader: false, inlineFooter: false, inlineFragments: false,
+            ...renderingConfig, inlineHeader: false, inlineFooter: false, inlineFragments: false,
           },
         },
       },
       timer: undefined,
     });
-    // Match metadata and folder rules against the canonical content path.
+    // Match metadata rules against the canonical content path.
     child.info.path = contentPath;
     try {
       const response = await renderDependency(child, new PipelineRequest(url, {
@@ -109,23 +101,14 @@ export default async function inlineResources(state, req, res, renderDependency)
       if (response.status !== 200) {
         return { error: fail(path, response.error || `unexpected response: ${response.status}`) };
       }
-      let { document } = response;
-      if (!document && child.content.sourceBus === 'code'
-        && response.headers.get('content-type')?.includes('text/html')) {
-        document = unified().use(rehypeParse, { fragment: true }).parse(response.body);
+      // Folder-mapped resources (including code-bus mappings) are left to the client.
+      if (child.info.unmappedPath) {
+        return { error: fail(path, 'folder-mapped resources are not supported') };
       }
-      if (!document) {
-        return { error: fail(path, 'missing HTML document') };
-      }
-      response.headers.get('x-surrogate-key')?.split(' ').filter(Boolean)
-        .forEach((key) => keys.push(key));
+      response.headers.get('x-surrogate-key')?.split(/\s+/).filter(Boolean)
+        .forEach((key) => keys.add(key));
       recordLastModified(state, res, `inline:${url.pathname}`, response.headers.get('last-modified'));
-      // Folder mapping can render a full page or code-bus HTML rather than plain content.
-      return {
-        document: child.info.selector === 'plain'
-          ? document
-          : { type: 'root', children: (select('main', document) || document).children },
-      };
+      return { document: response.document };
     } catch (e) {
       return { error: fail(path, e.message) };
     }
@@ -133,7 +116,7 @@ export default async function inlineResources(state, req, res, renderDependency)
 
   const main = select('main', res.document);
   const replacements = [];
-  const addReplacement = (replacement) => {
+  const registerReplacement = (replacement) => {
     const dependency = getDependency(replacement.path, req.url);
     if (dependency.error) {
       replacement.errorNode.properties.dataError = fail(replacement.path, dependency.error);
@@ -142,37 +125,47 @@ export default async function inlineResources(state, req, res, renderDependency)
     replacements.push({ ...replacement, dependency });
   };
   for (const [enabled, tag, name] of [
-    [config.inlineHeader, 'header', 'nav'],
-    [config.inlineFooter, 'footer', 'footer'],
+    [renderingConfig.inlineHeader, 'header', 'nav'],
+    [renderingConfig.inlineFooter, 'footer', 'footer'],
   ]) {
     const path = state.content.meta.page[name] ?? `/${name}`;
     if (String(enabled) === 'true' && path) {
       const node = select(`body > ${tag}`, res.document);
       if (node && node.children.length === 0) {
-        addReplacement({ path, node, errorNode: node });
+        registerReplacement({ path, node, errorNode: node });
       }
     }
   }
   if (inlineFragments) {
+    // Ignore whitespace-only text so that e.g. `<p> <a/> </p>` still counts as a lone link.
+    const significantChildren = (node) => node.children
+      .filter((child) => child.type !== 'text' || child.value.trim());
+    const isFragmentLink = (node) => node?.tagName === 'a'
+      && shouldInlineFragmentLink(node.properties.href);
     visitParents(main, 'element', (node, parents) => {
-      const parent = parents[parents.length - 1];
-      const inSection = parents[parents.length - 2] === main;
+      const parent = parents.at(-1);
+      const inSection = parents.at(-2) === main;
+      // A cell of a section-level block: main > section > block > row > cell.
+      const inCell = parents.at(-5) === main && parents.at(-3).properties.className?.length > 0;
       let block = node;
-      if (inSection) {
-        const children = node.tagName === 'p'
-          ? node.children.filter((child) => child.type !== 'text' || child.value.trim())
-          : [node];
-        if (children.length === 1 && children[0].tagName === 'a'
-          && shouldInlineFragmentLink(children[0].properties.href)) {
-          block = h('div.fragment', [h('div', [h('div', [children[0]])])]);
+      if (inSection || inCell) {
+        let isLinkOnly;
+        if (node.tagName === 'p') {
+          const children = significantChildren(node);
+          isLinkOnly = children.length === 1 && isFragmentLink(children[0]);
+        } else {
+          // A bare link is block-level in a section, but must be alone in a cell.
+          isLinkOnly = isFragmentLink(node)
+            && (inSection || significantChildren(parent).length === 1);
+        }
+        if (isLinkOnly) {
+          const link = node.tagName === 'p' ? significantChildren(node)[0] : node;
+          block = h('div.fragment', [h('div', [h('div', [link])])]);
+          // visitParents does not provide the index of the visited node.
           parent.children[parent.children.indexOf(node)] = block;
         }
       }
       if (block.tagName === 'div' && block.properties.className?.includes('fragment')) {
-        if (!inSection) {
-          state.log.debug('nested fragment block left for client-side rendering');
-          return SKIP;
-        }
         if (fragmentCount >= maxFragments) {
           state.log.debug(`fragment inline limit ${maxFragments} reached; block left for client-side rendering`);
           return SKIP;
@@ -186,15 +179,17 @@ export default async function inlineResources(state, req, res, renderDependency)
         if (/[?#]/.test(path)) {
           state.log.debug('fragment block path left unchanged to preserve client-side loading');
         } else {
-          // A shared section contains other elements beside this fragment block.
-          const shared = parent.children.filter((child) => child.type === 'element').length !== 1;
-          addReplacement({
+          // A standalone fragment block is the only element in its section and replaces it.
+          // Otherwise (shared section or nested in another block), its content is flattened.
+          const standalone = inSection
+            && parent.children.filter((child) => child.type === 'element').length === 1;
+          registerReplacement({
             path,
-            node: shared ? block : parent,
-            parent: shared ? parent : main,
+            node: standalone ? parent : block,
+            parent: standalone ? main : parent,
             errorNode: block,
             fragment: true,
-            shared,
+            flatten: !standalone,
           });
           fragmentCount += 1;
         }
@@ -214,25 +209,21 @@ export default async function inlineResources(state, req, res, renderDependency)
   }));
 
   for (const {
-    node, parent, fragment, shared, errorNode, document, error,
+    node, parent, fragment, flatten, errorNode, document, error,
   } of replacements) {
     if (error) {
       errorNode.properties.dataError = error;
-    } else if (document) {
-      const { children } = document;
-      if (fragment) {
-        // Shared fragments discard section wrappers and any raw code-bus metadata blocks.
-        const replacement = shared
-          ? children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
-            .filter((child) => !child.properties?.className?.includes('section-metadata'))
-          : children;
-        parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
-      } else {
-        node.children = children;
-      }
+    } else if (fragment) {
+      // Flattening discards the fragment's section wrappers and their metadata.
+      const replacement = flatten
+        ? document.children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
+        : document.children;
+      parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
+    } else {
+      node.children = document.children;
     }
   }
-  if (keys.length) {
-    res.headers.set('x-surrogate-key', keys.join(' '));
+  if (keys.size) {
+    res.headers.set('x-surrogate-key', [...keys].join(' '));
   }
 }
