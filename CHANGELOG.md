@@ -1,3 +1,10 @@
+## [6.33.19](https://github.com/adobe/helix-html-pipeline/compare/v6.33.18...v6.33.19) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update external fixes ([#1180](https://github.com/adobe/helix-html-pipeline/issues/1180)) ([2bc1184](https://github.com/adobe/helix-html-pipeline/commit/2bc1184f906022f127634ceb704dd3e3cd2bb46c))
+
 ## [6.33.18](https://github.com/adobe/helix-html-pipeline/compare/v6.33.17...v6.33.18) (2026-12-06)
 
 
