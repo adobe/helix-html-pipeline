@@ -33,6 +33,7 @@ declare interface PipelineOptions {
   env: object;
   site: string;
   org: string;
+  cspNonce?: string;
 }
 
 declare class PipelineState {
@@ -44,6 +45,10 @@ declare class PipelineState {
   contentBusId: string;
   s3Loader: S3Loader;
   fetch: Fetch;
+  /**
+   * CSP nonce shared with inline dependency renders.
+   */
+  cspNonce?: string;
 
   /**
    * Content bus partition

@@ -42,6 +42,7 @@ export class PipelineState {
       s3Loader: opts.s3Loader,
       fetch: opts.fetch,
       timer: opts.timer,
+      cspNonce: opts.cspNonce,
       type: 'html',
     });
     for (const prop of ['org', 'site', 'contentBusId', 'repo', 'owner', 'ref', 'partition']) {

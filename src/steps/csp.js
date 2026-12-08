@@ -61,12 +61,20 @@ function shouldApplyNonce(metaCSPText, headerCSPText, headerCSPROText) {
 
 /**
  * Create a nonce for CSP
+ * @param {PipelineState} [state]
  * @returns {string}
  */
-function createNonce() {
+function createNonce(state) {
+  if (state?.cspNonce) {
+    return state.cspNonce;
+  }
   const array = new Uint8Array(18);
   cryptoImpl.getRandomValues(array);
-  return btoa(String.fromCharCode(...array));
+  const nonce = btoa(String.fromCharCode(...array));
+  if (state) {
+    state.cspNonce = nonce;
+  }
+  return nonce;
 }
 
 /**
@@ -89,9 +97,10 @@ export function getHeaderCSPRO(res) {
  * @param {Object} metaCSP
  * @param {string} headerCSP
  * @param {string} headerCSPRO
+ * @param {PipelineState} [state]
  */
-function createAndApplyNonceOnAST(res, tree, metaCSP, headerCSP, headerCSPRO) {
-  const nonce = createNonce();
+function createAndApplyNonceOnAST(res, tree, metaCSP, headerCSP, headerCSPRO, state) {
+  const nonce = createNonce(state);
   const { scriptNonce, styleNonce } = shouldApplyNonce(
     metaCSP?.properties.content,
     headerCSP,
@@ -151,7 +160,7 @@ export function getMetaCSP(tree) {
     || select('meta[http-equiv="Content-Security-Policy"]', tree);
 }
 
-export function contentSecurityPolicyOnAST(res, tree) {
+export function contentSecurityPolicyOnAST(res, tree, state) {
   const metaCSP = getMetaCSP(tree);
   const headersCSP = getHeaderCSP(res);
   const headersCSPRO = getHeaderCSPRO(res);
@@ -165,7 +174,7 @@ export function contentSecurityPolicyOnAST(res, tree) {
     || headersCSP?.includes(NONCE_AEM)
     || headersCSPRO?.includes(NONCE_AEM)
   ) {
-    createAndApplyNonceOnAST(res, tree, metaCSP, headersCSP, headersCSPRO);
+    createAndApplyNonceOnAST(res, tree, metaCSP, headersCSP, headersCSPRO, state);
 
     if (metaCSP?.properties['move-as-header'] === 'true' || metaCSP?.properties['move-to-http-header'] === 'true') {
       if (!headersCSP) {
@@ -196,7 +205,7 @@ export function contentSecurityPolicyOnCode(state, res) {
     return;
   }
 
-  const nonce = createNonce();
+  const nonce = createNonce(state);
   let { scriptNonce, styleNonce } = shouldApplyNonce(null, cspHeader, cspROHeader);
 
   const html = res.body;

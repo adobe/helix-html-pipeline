@@ -124,7 +124,7 @@ export default async function render(state, req, res) {
     const $headHtml = await unified()
       .use(rehypeParse, { fragment: true })
       .parse(headHtml);
-    contentSecurityPolicyOnAST(res, $headHtml);
+    contentSecurityPolicyOnAST(res, $headHtml, state);
     $head.children.push(...$headHtml.children);
   }
 
