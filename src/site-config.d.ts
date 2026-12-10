@@ -49,10 +49,12 @@ export interface SiteFeatures {
     version?: number;
     /**
      * Inline header content from nav metadata, falling back to /nav. Default: false.
+     * Relative media URLs are resolved against the header's location.
      */
     inlineHeader?: boolean | 'true' | 'false';
     /**
      * Inline footer content from footer metadata, falling back to /footer. Default: false.
+     * Relative media URLs are resolved against the footer's location.
      */
     inlineFooter?: boolean | 'true' | 'false';
     /**

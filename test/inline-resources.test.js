@@ -950,14 +950,40 @@ describe('Server-side content inlining', () => {
     assert.ok(document.querySelector('img').getAttribute('src').startsWith('./media_image.png'));
   });
 
-  it('does not mutate a header dependency when the same document is also inlined as a fragment', async () => {
+  it('does not mutate a fragment dependency when the same document is also inlined as a header', async () => {
     const fixture = setup({ inlineHeader: true, inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [Nav](/nav) |\n');
     fixture.put('/nav.md', '![Image](./media_image.png)\n');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('header img[src^="./media_image.png"]'));
+    assert.ok(document.querySelector('header img[src^="/media_image.png"]'));
     assert.ok(document.querySelector('main img[src^="./media_image.png"]'));
     assert.strictEqual(fixture.loads.length, 2);
+  });
+
+  it('keeps header and footer media URLs relative to their source on every page', async () => {
+    const fixture = setup({ inlineHeader: true, inlineFooter: true }, {
+      path: '/blog/post',
+      config: {
+        metadata: {
+          live: { data: { '/**': [{ key: 'nav', value: '/nav' }, { key: 'footer', value: '/footer/' }] } },
+        },
+      },
+    });
+    fixture.put('/blog/post.md', '# Post\n\n![Page](./media_page.png)\n');
+    fixture.put('/nav.md', '![Logo](./media_logo.png#width=100)\n\n![External](https://example.com/logo.png)\n');
+    fixture.put('/footer/index.md', '![Badge](./media_badge.png)\n');
+    const { document } = await run(fixture);
+    for (const [scope, src] of [
+      ['header', '/media_logo.png'],
+      ['footer', '/footer/media_badge.png'],
+      ['main', './media_page.png'],
+    ]) {
+      const picture = document.querySelector(`${scope} picture`);
+      assert.ok(picture.querySelector('img').getAttribute('src').startsWith(`${src}?`), scope);
+      assert.ok([...picture.querySelectorAll('source')]
+        .every((source) => source.getAttribute('srcset').startsWith(`${src}?`)), scope);
+    }
+    assert.strictEqual(document.querySelector('header img[alt="External"]').getAttribute('src'), 'https://example.com/logo.png');
   });
 
   it('uses preview content and preview dependency keys', async () => {

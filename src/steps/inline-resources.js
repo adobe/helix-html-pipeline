@@ -12,6 +12,7 @@
 import { h } from 'hastscript';
 import { select } from 'hast-util-select';
 import { toString } from 'hast-util-to-string';
+import { map } from 'unist-util-map';
 import { CONTINUE, SKIP, visitParents } from 'unist-util-visit-parents';
 import { PipelineState } from '../PipelineState.js';
 import { PipelineRequest } from '../PipelineRequest.js';
@@ -43,6 +44,36 @@ function getDependency(path, base) {
 
 function shouldInlineFragmentLink(path) {
   return isRootRelative(path) && path.split(/[?#]/)[0].includes('/fragments/');
+}
+
+/**
+ * Returns a copy of the document with relative media URLs resolved against the dependency,
+ * so that header/footer media keep the same URL on every page and stay cacheable.
+ * @param {object} document the rendered dependency
+ * @param {URL} base the dependency URL
+ * @returns {object} the rebased copy
+ */
+function rebaseMedia(document, base) {
+  const rebase = (value) => {
+    if (typeof value !== 'string' || !value.startsWith('./media_')) {
+      return value;
+    }
+    const { pathname, search, hash } = new URL(value, base);
+    return `${pathname}${search}${hash}`;
+  };
+  return map(document, (node) => {
+    if (node.tagName !== 'img' && node.tagName !== 'source') {
+      return node;
+    }
+    return {
+      ...node,
+      properties: {
+        ...node.properties,
+        src: rebase(node.properties.src),
+        srcSet: rebase(node.properties.srcSet),
+      },
+    };
+  });
 }
 
 /**
@@ -209,7 +240,7 @@ export default async function inlineResources(state, req, res, renderDependency)
   }));
 
   for (const {
-    node, parent, fragment, flatten, errorNode, document, error,
+    node, parent, fragment, flatten, errorNode, document, error, dependency,
   } of replacements) {
     if (error) {
       errorNode.properties.dataError = error;
@@ -220,7 +251,7 @@ export default async function inlineResources(state, req, res, renderDependency)
         : document.children;
       parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
     } else {
-      node.children = document.children;
+      node.children = rebaseMedia(document, dependency.url).children;
     }
   }
   if (keys.size) {
