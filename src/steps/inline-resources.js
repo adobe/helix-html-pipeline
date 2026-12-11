@@ -48,7 +48,7 @@ function shouldInlineFragmentLink(path) {
 
 /**
  * Returns a copy of the document with relative media URLs resolved against the dependency,
- * so that header/footer media keep the same URL on every page and stay cacheable.
+ * so that inlined media keep the same URL on every page and stay cacheable.
  * @param {object} document the rendered dependency
  * @param {URL} base the dependency URL
  * @returns {object} the rebased copy
@@ -244,14 +244,17 @@ export default async function inlineResources(state, req, res, renderDependency)
   } of replacements) {
     if (error) {
       errorNode.properties.dataError = error;
-    } else if (fragment) {
-      // Flattening discards the fragment's section wrappers and their metadata.
-      const replacement = flatten
-        ? document.children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
-        : document.children;
-      parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
     } else {
-      node.children = rebaseMedia(document, dependency.url).children;
+      const { children } = rebaseMedia(document, dependency.url);
+      if (fragment) {
+        // Flattening discards the fragment's section wrappers and their metadata.
+        const replacement = flatten
+          ? children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
+          : children;
+        parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
+      } else {
+        node.children = children;
+      }
     }
   }
   if (keys.size) {

@@ -67,6 +67,7 @@ export interface SiteFeatures {
      * Shared blocks, and fragment blocks nested in other blocks (e.g. columns), insert content
      * from all fragment sections; the fragment's section wrappers and metadata are discarded.
      * Folder-mapped and code-bus resources are not inlined.
+     * Relative media URLs are resolved against the fragment's location.
      * Fragment blocks and links inside inlined content, and links embedded in prose,
      * remain client-rendered.
      */

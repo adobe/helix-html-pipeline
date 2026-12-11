@@ -918,15 +918,15 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
 
-  it('preserves relative links and fragment media URLs', async () => {
-    const fixture = setup({ inlineFragments: true });
-    fixture.put('/index.md', '# Parent\n\n---\n\n| Fragment |\n| --- |\n| [/fragments/card](/fragments/card) |\n');
+  it('preserves relative links and rebases fragment media URLs to the fragment location', async () => {
+    const fixture = setup({ inlineFragments: true }, { path: '/blog/post' });
+    fixture.put('/blog/post.md', '# Parent\n\n---\n\n| Fragment |\n| --- |\n| [/fragments/card](/fragments/card) |\n');
     fixture.put('/fragments/card.md', '# Card\n\n[Details](details)\n\n![Image](./media_image.png)\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('a[href="details"]'));
-    assert.ok(document.querySelector('picture img').getAttribute('src').startsWith('./media_image.png'));
+    assert.ok(document.querySelector('picture img').getAttribute('src').startsWith('/fragments/media_image.png?'));
     assert.ok([...document.querySelectorAll('picture source')]
-      .every((source) => source.getAttribute('srcset').startsWith('./media_image.png')));
+      .every((source) => source.getAttribute('srcset').startsWith('/fragments/media_image.png?')));
   });
 
   it('preserves metadata and relative media URLs when inlining a directory fragment', async () => {
@@ -935,28 +935,29 @@ describe('Server-side content inlining', () => {
     fixture.put('/fragments/index.md', '# Directory\n\n![Image](./media_image.png)\n\n| Section Metadata | |\n| --- | --- |\n| Style | Highlight |\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('main > div.highlight > h1#directory'));
-    assert.ok(document.querySelector('img').getAttribute('src').startsWith('./media_image.png'));
+    assert.ok(document.querySelector('img').getAttribute('src').startsWith('/fragments/media_image.png?'));
     assert.strictEqual(document.querySelector('.fragment'), null);
     assert.strictEqual(fixture.loads.length, 2);
   });
 
-  it('leaves relative fragment media URLs unchanged regardless of the forwarded page host', async () => {
+  it('rebases fragment media URLs to a root-relative path regardless of the forwarded page host', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [Card](/fragments/card) |\n');
     fixture.put('/fragments/card.md', '![Image](./media_image.png)\n');
     fixture.req.url = new URL('http://localhost:3000/');
     fixture.req.headers.set('x-forwarded-host', 'www.example.com');
     const { document } = await run(fixture);
-    assert.ok(document.querySelector('img').getAttribute('src').startsWith('./media_image.png'));
+    assert.ok(document.querySelector('img').getAttribute('src').startsWith('/fragments/media_image.png?'));
   });
 
-  it('does not mutate a fragment dependency when the same document is also inlined as a header', async () => {
+  it('rebases media in both copies when the same document is inlined as header and fragment', async () => {
     const fixture = setup({ inlineHeader: true, inlineFragments: true });
     fixture.put('/index.md', '| Fragment |\n| --- |\n| [Nav](/nav) |\n');
     fixture.put('/nav.md', '![Image](./media_image.png)\n');
     const { document } = await run(fixture);
     assert.ok(document.querySelector('header img[src^="/media_image.png"]'));
-    assert.ok(document.querySelector('main img[src^="./media_image.png"]'));
+    assert.ok(document.querySelector('main img[src^="/media_image.png"]'));
+    assert.strictEqual(document.querySelectorAll('img[src^="./media_"]').length, 0);
     assert.strictEqual(fixture.loads.length, 2);
   });
 
