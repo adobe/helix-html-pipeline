@@ -62,17 +62,19 @@ function rebaseMedia(document, base) {
     return `${pathname}${search}${hash}`;
   };
   return map(document, (node) => {
-    if (node.tagName !== 'img' && node.tagName !== 'source') {
-      return node;
+    if (node.tagName === 'img') {
+      return {
+        ...node,
+        properties: { ...node.properties, src: rebase(node.properties.src) },
+      };
     }
-    return {
-      ...node,
-      properties: {
-        ...node.properties,
-        src: rebase(node.properties.src),
-        srcSet: rebase(node.properties.srcSet),
-      },
-    };
+    if (node.tagName === 'source') {
+      return {
+        ...node,
+        properties: { ...node.properties, srcSet: rebase(node.properties.srcSet) },
+      };
+    }
+    return node;
   });
 }
 
