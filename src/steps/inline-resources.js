@@ -182,17 +182,18 @@ export default async function inlineResources(state, req, res, renderDependency)
       const inCell = parents.at(-5) === main && parents.at(-3).properties.className?.length > 0;
       let block = node;
       if (inSection || inCell) {
-        let isLinkOnly;
+        let link;
         if (node.tagName === 'p') {
           const children = significantChildren(node);
-          isLinkOnly = children.length === 1 && isFragmentLink(children[0]);
-        } else {
+          if (children.length === 1 && isFragmentLink(children[0])) {
+            [link] = children;
+          }
+        } else if (isFragmentLink(node)
           // A bare link is block-level in a section, but must be alone in a cell.
-          isLinkOnly = isFragmentLink(node)
-            && (inSection || significantChildren(parent).length === 1);
+          && (inSection || significantChildren(parent).length === 1)) {
+          link = node;
         }
-        if (isLinkOnly) {
-          const link = node.tagName === 'p' ? significantChildren(node)[0] : node;
+        if (link) {
           block = h('div.fragment', [h('div', [h('div', [link])])]);
           // visitParents does not provide the index of the visited node.
           parent.children[parent.children.indexOf(node)] = block;
