@@ -175,7 +175,7 @@ export default async function inlineResources(state, req, res, renderDependency)
       .filter((child) => child.type !== 'text' || child.value.trim());
     const isFragmentLink = (node) => node?.tagName === 'a'
       && shouldInlineFragmentLink(node.properties.href);
-    visitParents(main, 'element', (node, parents) => {
+    visitParents(main, 'element', (node, parents, index) => {
       const parent = parents.at(-1);
       const inSection = parents.at(-2) === main;
       // A cell of a section-level block: main > section > block > row > cell.
@@ -195,8 +195,7 @@ export default async function inlineResources(state, req, res, renderDependency)
         }
         if (link) {
           block = h('div.fragment', [h('div', [h('div', [link])])]);
-          // visitParents does not provide the index of the visited node.
-          parent.children[parent.children.indexOf(node)] = block;
+          parent.children[index] = block;
         }
       }
       if (block.tagName === 'div' && block.properties.className?.includes('fragment')) {
