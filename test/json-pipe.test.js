@@ -174,6 +174,50 @@ describe('JSON Pipe Test', () => {
     });
   });
 
+  it('promotes only matching CUG metadata without changing the JSON payload', async () => {
+    const state = createDefaultState({
+      ...DEFAULT_CONFIG,
+      metadata: {
+        preview: {
+          data: {
+            '/en/*.json': [
+              { key: 'http-x-aem-cug-required', value: 'true' },
+              { key: 'http-x-aem-cug-groups', value: 'gold,silver' },
+              { key: 'http-x-error', value: 'not allowed' },
+            ],
+            '/other/**': [{ key: 'http-x-aem-cug-required', value: 'false' }],
+          },
+        },
+      },
+    });
+    const resp = await jsonPipe(state, new PipelineRequest('https://json-filter.com/en/index.json'));
+    assert.strictEqual(resp.status, 200);
+    assert.strictEqual(resp.headers.get('x-aem-cug-required'), 'true');
+    assert.strictEqual(resp.headers.get('x-aem-cug-groups'), 'gold,silver');
+    assert.strictEqual(resp.headers.get('x-error'), undefined);
+    assert.strictEqual(resp.body, TEST_SINGLE_SHEET);
+  });
+
+  it('loads CUG metadata from a metadata source for JSON responses', async () => {
+    const state = createDefaultState({
+      ...DEFAULT_CONFIG,
+      metadata: { source: ['metadata.json'] },
+    });
+    state.s3Loader.reply('helix-content-bus', 'foobar/preview/metadata.json', new PipelineResponse(
+      JSON.stringify({
+        data: [
+          { url: '/en/*.json', key: 'http-x-aem-cug-required', value: 'true' },
+          { url: '/en/*.json', key: 'http-x-aem-cug-groups', value: 'gold,silver' },
+        ],
+      }),
+    ));
+    const resp = await jsonPipe(state, new PipelineRequest('https://json-filter.com/en/index.json'));
+    assert.strictEqual(resp.status, 200);
+    assert.strictEqual(resp.headers.get('x-aem-cug-required'), 'true');
+    assert.strictEqual(resp.headers.get('x-aem-cug-groups'), 'gold,silver');
+    assert.strictEqual(resp.body, TEST_SINGLE_SHEET);
+  });
+
   it('sends 404 for missing /config.json', async () => {
     const state = createDefaultState(DEFAULT_CONFIG, '/config.json');
     const resp = await jsonPipe(state, new PipelineRequest('https://json-filter.com/?limit=10&offset=5'));

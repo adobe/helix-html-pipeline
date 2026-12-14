@@ -24,6 +24,12 @@ const HOP_BY_HOP_HEADERS = [
   'upgrade',
 ];
 
+const PROMOTED_METADATA_HEADERS = [
+  'x-aem-cug-required',
+  'x-aem-cug-groups',
+  'x-aem-cug-login-path',
+];
+
 function cleanupHeaderValue(value) {
   return value
     .replace(/[^\t\u0020-\u007E\u0080-\u00FF]/g, '')
@@ -63,7 +69,7 @@ function getACAOriginValue(req, value) {
 }
 
 /**
- * Decorates the pipeline response object with the headers defined in metadata.json.
+ * Applies configured response headers and promotes supported CUG metadata to headers.
  * @type PipelineStep
  * @param {PipelineState} state
  * @param {PipelineRequest} req
@@ -83,6 +89,26 @@ export default function setCustomResponseHeaders(state, req, res) {
       }
       if (val) {
         res.headers.set(name, val);
+      }
+    }
+  });
+
+  const pageMetadata = state.content.meta?.page;
+  const path = state.info.unmappedPath || state.info.path;
+  const metadata = pageMetadata || {
+    ...state.metadata.getModifiers(path),
+    ...state.mappedMetadata?.getModifiers(path),
+  };
+  PROMOTED_METADATA_HEADERS.forEach((name) => {
+    const key = `http-${name}`;
+    const value = metadata[key];
+    if (value && value !== '""') {
+      const val = cleanupHeaderValue(value);
+      if (val) {
+        res.headers.set(name, val);
+        if (pageMetadata) {
+          delete pageMetadata[key];
+        }
       }
     }
   });
