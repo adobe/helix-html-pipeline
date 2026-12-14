@@ -39,7 +39,7 @@ import { validatePathInfo } from './utils/path.js';
 import fetchMappedMetadata from './steps/fetch-mapped-metadata.js';
 import { applyMetaLastModified, setLastModified } from './utils/last-modified.js';
 import fetchSourcedMetadata from './steps/fetch-sourced-metadata.js';
-import inlineResources, { appendInlineSurrogateKeys } from './steps/inline-resources.js';
+import inlineResources from './steps/inline-resources.js';
 
 /**
  * Fetches the content and if not found, fetches the 404.html
@@ -184,7 +184,6 @@ export async function htmlPipe(state, req) {
 
     setLastModified(state, res);
     await setXSurrogateKeyHeader(state, req, res);
-    appendInlineSurrogateKeys(state, res);
   } catch (e) {
     res.error = e.message;
     if (e instanceof PipelineStatusError) {

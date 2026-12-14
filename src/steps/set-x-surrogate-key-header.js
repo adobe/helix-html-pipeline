@@ -92,5 +92,11 @@ export default async function setXSurrogateKeyHeader(state, req, res) {
       })}`);
     }
   }
+  // add the keys of inlined header, footer and fragment dependencies, skipping duplicates
+  state.inlineSurrogateKeys?.forEach((key) => {
+    if (!keys.includes(key)) {
+      keys.push(key);
+    }
+  });
   res.headers.set('x-surrogate-key', keys.join(' '));
 }
