@@ -92,6 +92,5 @@ export default async function setXSurrogateKeyHeader(state, req, res) {
       })}`);
     }
   }
-  const inlineKeys = res.headers.get('x-surrogate-key')?.split(' ').filter(Boolean) || [];
-  res.headers.set('x-surrogate-key', [...new Set([...keys, ...inlineKeys])].join(' '));
+  res.headers.set('x-surrogate-key', keys.join(' '));
 }

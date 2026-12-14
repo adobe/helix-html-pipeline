@@ -108,6 +108,11 @@ declare class PipelineState {
   prodHost: string;
 
   /**
+   * surrogate keys of inlined header, footer and fragment dependencies, if any
+   */
+  inlineSurrogateKeys?: Set<string>;
+
+  /**
    * the custom preview host if configured via config.cdn.preview.host
    */
   previewHost: string;

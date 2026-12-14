@@ -265,6 +265,22 @@ export default async function inlineResources(state, req, res, renderDependency)
     }
   }
   if (keys.size) {
-    res.headers.set('x-surrogate-key', [...keys].join(' '));
+    state.inlineSurrogateKeys = keys;
   }
+}
+
+/**
+ * Adds the surrogate keys of inlined dependencies to the response's computed keys,
+ * dropping duplicates. Does nothing if nothing was inlined.
+ *
+ * @param {PipelineState} state
+ * @param {PipelineResponse} res
+ */
+export function appendInlineSurrogateKeys(state, res) {
+  if (!state.inlineSurrogateKeys) {
+    return;
+  }
+  const keys = new Set(res.headers.get('x-surrogate-key').split(' '));
+  state.inlineSurrogateKeys.forEach((key) => keys.add(key));
+  res.headers.set('x-surrogate-key', [...keys].join(' '));
 }

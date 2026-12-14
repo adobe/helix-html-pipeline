@@ -466,6 +466,20 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 4);
   });
 
+  for (const rendering of [{}, { inlineHeader: true }]) {
+    it(`replaces a custom x-surrogate-key header with the computed keys: ${JSON.stringify(rendering)}`, async () => {
+      const fixture = setup(rendering, {
+        config: { headers: { '/**': [{ key: 'x-surrogate-key', value: 'custom-key' }] } },
+      });
+      const { res } = await run(fixture);
+      const keys = res.headers.get('x-surrogate-key').split(' ');
+      assert.ok(!keys.includes('custom-key'));
+      assert.strictEqual(keys.length, new Set(keys).size);
+      const navKey = await computeContentPathKey({ contentBusId: 'content-id', info: { path: '/nav' } });
+      assert.strictEqual(keys.includes(navKey), !!rendering.inlineHeader);
+    });
+  }
+
   for (const [option, tag, other] of [
     ['inlineHeader', 'header', 'footer'], ['inlineFooter', 'footer', 'header'],
   ]) {
