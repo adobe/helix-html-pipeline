@@ -89,12 +89,17 @@ function rebaseMedia(document, base) {
  * @param {typeof import('../html-pipe.js').htmlPipe} renderDependency
  */
 export default async function inlineResources(state, req, res, renderDependency) {
+  const renderingConfig = state.config.features?.rendering || {};
+  const inlineHeader = String(renderingConfig.inlineHeader) === 'true';
+  const inlineFooter = String(renderingConfig.inlineFooter) === 'true';
+  const inlineFragments = String(renderingConfig.inlineFragments) === 'true'
+    && isSectionMetadataEnabled(state.config);
+  if (!inlineHeader && !inlineFooter && !inlineFragments) {
+    return;
+  }
   if (req.method !== 'GET' || res.status !== 200 || state.info.selector === 'plain') {
     return;
   }
-  const renderingConfig = state.config.features?.rendering || {};
-  const inlineFragments = String(renderingConfig.inlineFragments) === 'true'
-    && isSectionMetadataEnabled(state.config);
   let maxFragments = state.config.limits?.rendering?.maxFragments ?? 10;
   if (!Number.isSafeInteger(maxFragments) || maxFragments < 0) {
     state.log.debug(`invalid limits.rendering.maxFragments value: ${maxFragments}. using default: 10`);
@@ -158,11 +163,11 @@ export default async function inlineResources(state, req, res, renderDependency)
     replacements.push({ ...replacement, dependency });
   };
   for (const [enabled, tag, name] of [
-    [renderingConfig.inlineHeader, 'header', 'nav'],
-    [renderingConfig.inlineFooter, 'footer', 'footer'],
+    [inlineHeader, 'header', 'nav'],
+    [inlineFooter, 'footer', 'footer'],
   ]) {
     const path = state.content.meta.page[name] ?? `/${name}`;
-    if (String(enabled) === 'true' && path) {
+    if (enabled && path) {
       const node = select(`body > ${tag}`, res.document);
       if (node && node.children.length === 0) {
         registerReplacement({ path, node, errorNode: node });

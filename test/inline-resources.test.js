@@ -158,6 +158,17 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
 
+  it('returns before touching the response when no inline flag is enabled', async () => {
+    for (const rendering of [{}, { inlineFragments: true, version: 1 }]) {
+      const fixture = setup(rendering);
+      const res = { status: 200, headers: new Map() };
+      // eslint-disable-next-line no-await-in-loop
+      await inlineResources(fixture.state, fixture.req, res, () => assert.fail('rendered a dependency'));
+      assert.strictEqual(res.document, undefined);
+      assert.strictEqual(res.headers.size, 0);
+    }
+  });
+
   it('accepts false and preserves both generic links and authored blocks', async () => {
     const results = await Promise.all([{}, { inlineFragments: false }].map(async (rendering) => {
       const fixture = setup(rendering);
