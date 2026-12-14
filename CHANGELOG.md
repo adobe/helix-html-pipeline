@@ -1,3 +1,10 @@
+# [6.34.0](https://github.com/adobe/helix-html-pipeline/compare/v6.33.20...v6.34.0) (2026-12-14)
+
+
+### Features
+
+* inline headers, footers, and fragments ([#1173](https://github.com/adobe/helix-html-pipeline/issues/1173)) ([c92d56d](https://github.com/adobe/helix-html-pipeline/commit/c92d56d0ef4e18dc9f563c17aa548dae8d7d7934))
+
 ## [6.33.20](https://github.com/adobe/helix-html-pipeline/compare/v6.33.19...v6.33.20) (2026-12-09)
 
 
