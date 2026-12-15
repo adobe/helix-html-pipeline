@@ -17,6 +17,19 @@ const MEDIA_BLOB_REGEXP = /^https:\/\/.*\.(aem|hlx3?)\.(live|page)(\/.*)?\/media
 const HELIX_URL_REGEXP = /^https:\/\/.*\.(aem|hlx3?)\.(live|page)\/?.*/;
 
 /**
+ * Re-serializes a JSON-LD string and encodes angle brackets, so that it can't break out of the
+ * surrounding script element.
+ * @param {string} jsonLd
+ * @returns {string}
+ * @throws {SyntaxError} if the JSON-LD is not valid JSON
+ */
+export function sanitizeJsonLd(jsonLd) {
+  return JSON.stringify(JSON.parse(jsonLd.trim()), null, 2)
+    .replaceAll('<', '&#x3c;')
+    .replaceAll('>', '&#x3e;');
+}
+
+/**
  * Returns the x-forwarded-host from the header
  * @param {object} headers The request headers
  * @returns {string} The original host

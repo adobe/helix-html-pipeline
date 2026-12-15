@@ -735,6 +735,11 @@ describe('Rendering', () => {
       await testRender('page-metadata-jsonld-xss-unicode', 'head');
     });
 
+    it('prevents scripting via javascript: links and scripts in content', async () => {
+      config = DEFAULT_CONFIG_EMPTY;
+      await testRender('prevent-scripting', 'main');
+    });
+
     it('injects html lang', async () => {
       config = DEFAULT_CONFIG_EMPTY;
       await testRender('page-metadata-htmllang', ':scope');
