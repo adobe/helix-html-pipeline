@@ -16,6 +16,7 @@ import { unified } from 'unified';
 import rehypeParse from 'rehype-parse';
 import { cleanupHeaderValue } from '@adobe/helix-shared-utils';
 import { contentSecurityPolicyOnAST, NONCE_AEM } from './csp.js';
+import { sanitizeJsonLd } from './utils.js';
 
 function appendElement($parent, $el) {
   if ($el) {
@@ -34,12 +35,6 @@ function createElement(name, ...attrs) {
     properties[attrs[i]] = value;
   }
   return h(name, properties);
-}
-
-function sanitizeJsonLd(jsonLd) {
-  return JSON.stringify(JSON.parse(jsonLd.trim()), null, 2)
-    .replaceAll('<', '&#x3c;')
-    .replaceAll('>', '&#x3e;');
 }
 
 /**

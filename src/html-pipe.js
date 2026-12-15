@@ -28,6 +28,7 @@ import render from './steps/render.js';
 import renderCode from './steps/render-code.js';
 import rewriteUrls from './steps/rewrite-urls.js';
 import rewriteIcons from './steps/rewrite-icons.js';
+import preventScripting from './steps/prevent-scripting.js';
 import setXSurrogateKeyHeader from './steps/set-x-surrogate-key-header.js';
 import setCustomResponseHeaders from './steps/set-custom-response-headers.js';
 import splitSections from './steps/split-sections.js';
@@ -172,6 +173,7 @@ export async function htmlPipe(state, req) {
       await createPictures(state);
       await extractSectionMetadata(state);
       await extractMetaData(state, req);
+      await preventScripting(state);
       await rewriteIcons(state);
       await addHeadingIds(state);
       await setCustomResponseHeaders(state, req, res);

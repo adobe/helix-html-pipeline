@@ -1,0 +1,10 @@
+<main>
+  <div>
+    <h1 id="prevent-scripting">Prevent Scripting</h1>
+    <p><a href="#" data-href-quarantined="javascript:alert(1)">a</a> <a href="#" data-href-quarantined="JavaScript:alert(1)">b</a> <a href="#" data-href-quarantined="java&#x9;script:alert(2)">c</a> <a href="#" data-href-quarantined=" javascript:alert(3)">d</a></p>
+    <script type="application/ld+json">{
+  "a": "&#x3c;/script&#x3e;&#x3c;script&#x3e;alert(4)&#x3c;/script&#x3e;"
+}</script>
+    <script type="application/ld+json" data-error="error in json-ld: Unterminated string in JSON at position 6 (line 1 column 7)"></script>"}
+  </div>
+</main>
