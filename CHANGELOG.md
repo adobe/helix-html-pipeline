@@ -1,3 +1,9 @@
+## [6.34.1](https://github.com/adobe/helix-html-pipeline/compare/v6.34.0...v6.34.1) (2026-12-15)
+
+### Bug Fixes
+
+* prevent scripting via javascript: links and scripts in content ([#1186](https://github.com/adobe/helix-html-pipeline/issues/1186)) ([6e6abd5](https://github.com/adobe/helix-html-pipeline/commit/6e6abd5b588d05921071bfe1dca77adde3477753))
+
 # [6.34.0](https://github.com/adobe/helix-html-pipeline/compare/v6.33.20...v6.34.0) (2026-12-14)
 
 
