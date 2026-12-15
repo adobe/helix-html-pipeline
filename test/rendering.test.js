@@ -360,6 +360,181 @@ describe('Rendering', () => {
     });
   });
 
+  describe('Asset Src Fragments', () => {
+    const encode = (v) => encodeURIComponent(v).replace(/\(/g, '%28').replace(/\)/g, '%29');
+
+    it('decodes asset-src fragments on media pictures, external images, links, and linked pictures', async () => {
+      const urn = 'urn:aaid:aem:11112222-1111-2222-1111-222211112222';
+      const urlWithParens = 'https://author-p12345-e67890.adobeaemcloud.com/content/dam/site/hero (v2).png?fmt=webp&q=80#top';
+      const jsonDescriptor = '{"source":"aem","urn":"urn:aaid:aem:999","path":"/content/dam/doc (1).pdf"}';
+      const extImgSrc = 'https://delivery.example.com/assets/banner (1).png';
+      const linkTargetUrn = 'urn:aaid:aem:linked-pdf';
+      const linkedImgUrn = 'urn:aaid:aem:linked-img';
+
+      const md = [
+        '# Asset Src Test',
+        '',
+        `![Hero URN](./media_1111aaaa.webp#width=800&height=600&asset-src=${encode(urn)})`,
+        '',
+        `![Hero URL](./media_2222bbbb.png#width=1200&height=800&asset-src=${encode(urlWithParens)})`,
+        '',
+        `![Hero JSON](./media_3333cccc.webp#width=640&height=480&asset-src=${encode(jsonDescriptor)})`,
+        '',
+        `![External plain](https://example.com/img.png#asset-src=${encode(urn)})`,
+        '',
+        `![External with hash](https://example.com/img2.png#view=fit&asset-src=${encode(extImgSrc)})`,
+        '',
+        `[Download PDF](./media_4444dddd.pdf#asset-src=${encode(urn)})`,
+        '',
+        `[Manual](./media_5555eeee.pdf#page=2&asset-src=${encode(urlWithParens)})`,
+        '',
+        `[Jump](/path#section-1&asset-src=${encode(jsonDescriptor)})`,
+        '',
+        `[![Linked Picture](./media_6666ffff.webp#width=300&height=200&asset-src=${encode(linkedImgUrn)})](./media_7777aaaa.pdf#asset-src=${encode(linkTargetUrn)})`,
+        '',
+      ].join('\n');
+
+      loader.override('asset-src-test.md', md);
+      config = DEFAULT_CONFIG_EMPTY;
+      const res = await render(new URL('https://helix-pages.com/asset-src-test'));
+      const doc = new JSDOM(res.body).window.document;
+
+      // og:image content URL must not retain the #asset-src transport fragment
+      const ogImage = doc.querySelector('meta[property="og:image"]').getAttribute('content');
+      assert.ok(!ogImage.includes('asset-src'));
+
+      // ./media_ <picture><img> elements
+      const pictures = doc.querySelectorAll('main picture');
+      assert.strictEqual(pictures.length, 4);
+
+      const expectedMedia = [
+        {
+          alt: 'Hero URN', width: '800', height: '600', assetSrc: urn,
+        },
+        {
+          alt: 'Hero URL', width: '1200', height: '800', assetSrc: urlWithParens,
+        },
+        {
+          alt: 'Hero JSON', width: '640', height: '480', assetSrc: jsonDescriptor,
+        },
+        {
+          alt: 'Linked Picture', width: '300', height: '200', assetSrc: linkedImgUrn,
+        },
+      ];
+      expectedMedia.forEach((exp, idx) => {
+        const pic = pictures[idx];
+        const img = pic.querySelector('img');
+        assert.strictEqual(img.getAttribute('alt'), exp.alt);
+        assert.strictEqual(img.getAttribute('width'), exp.width);
+        assert.strictEqual(img.getAttribute('height'), exp.height);
+        assert.strictEqual(img.getAttribute('data-asset-src'), exp.assetSrc);
+        assert.ok(!img.getAttribute('src').includes('#'));
+        pic.querySelectorAll('source').forEach((source) => {
+          assert.ok(!source.getAttribute('srcset').includes('#'));
+        });
+      });
+
+      // External <img> elements
+      const extPlain = doc.querySelector('img[alt="External plain"]');
+      assert.strictEqual(extPlain.getAttribute('src'), 'https://example.com/img.png');
+      assert.strictEqual(extPlain.getAttribute('data-asset-src'), urn);
+
+      const extHash = doc.querySelector('img[alt="External with hash"]');
+      assert.strictEqual(extHash.getAttribute('src'), 'https://example.com/img2.png#view=fit');
+      assert.strictEqual(extHash.getAttribute('data-asset-src'), extImgSrc);
+
+      // <a> elements
+      const links = doc.querySelectorAll('main a');
+      assert.strictEqual(links.length, 4);
+
+      assert.strictEqual(links[0].getAttribute('href'), './media_4444dddd.pdf');
+      assert.strictEqual(links[0].getAttribute('data-asset-src'), urn);
+
+      assert.strictEqual(links[1].getAttribute('href'), './media_5555eeee.pdf#page=2');
+      assert.strictEqual(links[1].getAttribute('data-asset-src'), urlWithParens);
+
+      assert.strictEqual(links[2].getAttribute('href'), '/path#section-1');
+      assert.strictEqual(links[2].getAttribute('data-asset-src'), jsonDescriptor);
+
+      // Linked picture preserves both <a> and <img> data-asset-src independently
+      assert.strictEqual(links[3].getAttribute('href'), './media_7777aaaa.pdf');
+      assert.strictEqual(links[3].getAttribute('data-asset-src'), linkTargetUrn);
+      assert.strictEqual(links[3].querySelector('picture img').getAttribute('data-asset-src'), linkedImgUrn);
+    });
+
+    it('handles malformed percent-encoding safely and leaves URLs without asset-src unchanged', async () => {
+      const md = [
+        '# Malformed And Unchanged',
+        '',
+        '![Bad media](./media_1111aaaa.webp#width=800&height=600&asset-src=%ZZ)',
+        '',
+        '![Bad ext](https://example.com/img.png#asset-src=%C0%AF)',
+        '',
+        '[Bad link](/path#section-1&asset-src=%ZZ)',
+        '',
+        '[Normal link](/path#section-1)',
+        '',
+        '[Normal pdf](./media_4444dddd.pdf#page=2)',
+        '',
+      ].join('\n');
+
+      loader.override('asset-src-malformed.md', md);
+      config = DEFAULT_CONFIG_EMPTY;
+      const res = await render(new URL('https://helix-pages.com/asset-src-malformed'));
+      const doc = new JSDOM(res.body).window.document;
+
+      const badMedia = doc.querySelector('picture img[alt="Bad media"]');
+      assert.strictEqual(badMedia.getAttribute('data-asset-src'), null);
+      assert.strictEqual(badMedia.getAttribute('width'), '800');
+      assert.strictEqual(badMedia.getAttribute('height'), '600');
+
+      const badExt = doc.querySelector('img[alt="Bad ext"]');
+      assert.strictEqual(badExt.getAttribute('src'), 'https://example.com/img.png#asset-src=%C0%AF');
+      assert.strictEqual(badExt.getAttribute('data-asset-src'), null);
+
+      const links = doc.querySelectorAll('main a');
+      assert.strictEqual(links[0].getAttribute('href'), '/path#section-1&asset-src=%ZZ');
+      assert.strictEqual(links[0].getAttribute('data-asset-src'), null);
+
+      assert.strictEqual(links[1].getAttribute('href'), '/path#section-1');
+      assert.strictEqual(links[1].getAttribute('data-asset-src'), null);
+
+      assert.strictEqual(links[2].getAttribute('href'), './media_4444dddd.pdf#page=2');
+      assert.strictEqual(links[2].getAttribute('data-asset-src'), null);
+    });
+
+    it('unwraps sole hero images with asset-src and keeps og:image clean when image is only in metadata block', async () => {
+      const urn = 'urn:aaid:aem:hero-only';
+      const heroMd = `![Sole Hero](./media_8888bbbb.webp#width=1600&height=900&asset-src=${encode(urn)})\n`;
+      loader.override('asset-src-sole.md', heroMd);
+      config = DEFAULT_CONFIG_EMPTY;
+      const heroRes = await render(new URL('https://helix-pages.com/asset-src-sole'));
+      const heroDoc = new JSDOM(heroRes.body).window.document;
+      const soleImg = heroDoc.querySelector('main > div > picture > img');
+      assert.ok(soleImg);
+      assert.strictEqual(soleImg.getAttribute('data-asset-src'), urn);
+      assert.strictEqual(soleImg.getAttribute('width'), '1600');
+      assert.strictEqual(soleImg.getAttribute('height'), '900');
+
+      const metaOnlyMd = [
+        '# Metadata Only Image',
+        '',
+        '| Metadata | |',
+        '| --- | --- |',
+        '| title | Meta Page |',
+        `| custom-img | ![Meta](https://example.com/meta.png#asset-src=${encode(urn)}) |`,
+        '',
+      ].join('\n');
+      loader.override('asset-src-meta-only.md', metaOnlyMd);
+      const metaRes = await render(new URL('https://helix-pages.com/asset-src-meta-only'));
+      const metaDoc = new JSDOM(metaRes.body).window.document;
+      assert.strictEqual(
+        metaDoc.querySelector('meta[property="og:image"]').getAttribute('content'),
+        'https://example.com/meta.png',
+      );
+    });
+  });
+
   describe('Icons', () => {
     it('renders icons.md correctly', async () => {
       await testRender('icons', 'main');

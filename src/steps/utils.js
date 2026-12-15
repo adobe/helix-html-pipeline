@@ -16,6 +16,44 @@ const MEDIA_BLOB_REGEXP = /^https:\/\/.*\.(aem|hlx3?)\.(live|page)(\/.*)?\/media
 
 const HELIX_URL_REGEXP = /^https:\/\/.*\.(aem|hlx3?)\.(live|page)\/?.*/;
 
+const ASSET_SRC_PREFIX = 'asset-src=';
+
+/**
+ * Extracts and strips the `asset-src` parameter from a URL's hash fragment,
+ * preserving remaining fragment segments verbatim.
+ * @param {string} url
+ * @returns {{ url: string, assetSrc: string | undefined }}
+ */
+export function extractAssetSrc(url) {
+  const hashIdx = typeof url === 'string' ? url.indexOf('#') : -1;
+  if (hashIdx === -1) {
+    return { url, assetSrc: undefined };
+  }
+  const remaining = [];
+  let assetSrc;
+  for (const seg of url.substring(hashIdx + 1).split('&')) {
+    if (seg.startsWith(ASSET_SRC_PREFIX)) {
+      if (assetSrc === undefined && seg.length > ASSET_SRC_PREFIX.length) {
+        try {
+          assetSrc = decodeURIComponent(seg.substring(ASSET_SRC_PREFIX.length));
+        } catch {
+          // ignore malformed percent-encoding
+        }
+      }
+    } else {
+      remaining.push(seg);
+    }
+  }
+  if (assetSrc === undefined) {
+    return { url, assetSrc: undefined };
+  }
+  const base = url.substring(0, hashIdx);
+  return {
+    url: remaining.length > 0 ? `${base}#${remaining.join('&')}` : base,
+    assetSrc,
+  };
+}
+
 /**
  * Returns the x-forwarded-host from the header
  * @param {object} headers The request headers

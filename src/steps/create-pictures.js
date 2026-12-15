@@ -18,7 +18,7 @@ const BREAK_POINTS = [
   { width: '750' },
 ];
 
-export function createOptimizedPicture(src, alt = '', title = undefined) {
+export function createOptimizedPicture(src, alt = '', title = undefined, assetSrc = undefined) {
   const url = new URL(src, 'https://localhost/');
   const { pathname, hash = '' } = url;
   const props = new URLSearchParams(hash.substring(1));
@@ -59,6 +59,7 @@ export function createOptimizedPicture(src, alt = '', title = undefined) {
       src: srcset,
       width,
       height,
+      'data-asset-src': assetSrc,
     });
   });
 
@@ -78,13 +79,15 @@ export default async function createPictures({ content }) {
   const { hast } = content;
 
   visitParents(hast, isImage, (img, parents) => {
-    const { src, alt, title } = img.properties;
+    const {
+      src, alt, title, dataAssetSrc,
+    } = img.properties;
     if (!src.startsWith('./media_')) {
       // external image
       img.properties.loading = 'lazy';
       return;
     }
-    const picture = createOptimizedPicture(src, alt, title);
+    const picture = createOptimizedPicture(src, alt, title, dataAssetSrc);
 
     // check if parent has style and unwrap if needed
     const parent = parents[parents.length - 1];

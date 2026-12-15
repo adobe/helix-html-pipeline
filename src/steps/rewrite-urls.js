@@ -11,7 +11,7 @@
  */
 
 import { CONTINUE, visit } from 'unist-util-visit';
-import { rewriteUrl } from './utils.js';
+import { extractAssetSrc, rewriteUrl } from './utils.js';
 
 /**
  * Rewrites all A and IMG urls
@@ -31,7 +31,11 @@ export default async function rewriteUrls(state) {
     }
     const attr = els[node.tagName];
     if (attr) {
-      node.properties[attr] = rewriteUrl(state, node.properties[attr]);
+      const { url, assetSrc } = extractAssetSrc(node.properties[attr]);
+      if (assetSrc !== undefined) {
+        node.properties.dataAssetSrc = assetSrc;
+      }
+      node.properties[attr] = rewriteUrl(state, url);
     }
     return CONTINUE;
   });

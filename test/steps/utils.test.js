@@ -12,6 +12,7 @@
 import assert from 'assert';
 
 import {
+  extractAssetSrc,
   getAbsoluteUrl,
   getOrigin,
   getOriginalHost, makeCanonicalHtmlUrl,
@@ -275,5 +276,126 @@ describe('to array test', () => {
     assert.deepStrictEqual(toArray('foo'), ['foo']);
     assert.deepStrictEqual(toArray(['foo']), ['foo']);
     assert.deepStrictEqual(toArray(null), []);
+  });
+});
+
+describe('Extract Asset Src', () => {
+  const encode = (v) => encodeURIComponent(v).replace(/\(/g, '%28').replace(/\)/g, '%29');
+
+  it('returns input untouched for non-strings and URLs without fragments', () => {
+    assert.deepStrictEqual(extractAssetSrc(null), { url: null, assetSrc: undefined });
+    assert.deepStrictEqual(extractAssetSrc(undefined), { url: undefined, assetSrc: undefined });
+    assert.deepStrictEqual(extractAssetSrc(''), { url: '', assetSrc: undefined });
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc123.webp'),
+      { url: './media_abc123.webp', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('https://example.com/img.png?a=1'),
+      { url: 'https://example.com/img.png?a=1', assetSrc: undefined },
+    );
+  });
+
+  it('returns input untouched when fragment has no asset-src parameter', () => {
+    assert.deepStrictEqual(
+      extractAssetSrc('/path#section-1'),
+      { url: '/path#section-1', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc123.webp#width=800&height=600'),
+      { url: './media_abc123.webp#width=800&height=600', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('/path#my-asset-src=foo'),
+      { url: '/path#my-asset-src=foo', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('/path#asset-src'),
+      { url: '/path#asset-src', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc123.webp#'),
+      { url: './media_abc123.webp#', assetSrc: undefined },
+    );
+  });
+
+  it('ignores empty asset-src values and leaves URL untouched', () => {
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc123.pdf#asset-src='),
+      { url: './media_abc123.pdf#asset-src=', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('/path#section-1&asset-src='),
+      { url: '/path#section-1&asset-src=', assetSrc: undefined },
+    );
+  });
+
+  it('ignores malformed percent-encoding without throwing', () => {
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc123.pdf#asset-src=%ZZ'),
+      { url: './media_abc123.pdf#asset-src=%ZZ', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('/path#section-1&asset-src=%E0%A4%A'),
+      { url: '/path#section-1&asset-src=%E0%A4%A', assetSrc: undefined },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc('https://example.com/img.png#asset-src=%'),
+      { url: 'https://example.com/img.png#asset-src=%', assetSrc: undefined },
+    );
+  });
+
+  it('extracts URN, URL with parens, and JSON descriptor values', () => {
+    const urn = 'urn:aaid:aem:11112222-1111-2222-1111-222211112222';
+    assert.deepStrictEqual(
+      extractAssetSrc(`./media_abc.webp#width=800&height=600&asset-src=${encode(urn)}`),
+      { url: './media_abc.webp#width=800&height=600', assetSrc: urn },
+    );
+
+    const externalUrl = 'https://author-p1-e2.adobeaemcloud.com/content/dam/hero (v2).png?fmt=webp&q=80#top';
+    assert.deepStrictEqual(
+      extractAssetSrc(`https://example.com/img.png#asset-src=${encode(externalUrl)}`),
+      { url: 'https://example.com/img.png', assetSrc: externalUrl },
+    );
+
+    const descriptor = '{"source":"aem","path":"/content/dam/a (1).pdf","tag":"a+b"}';
+    assert.deepStrictEqual(
+      extractAssetSrc(`./media_abc.pdf#asset-src=${encode(descriptor)}`),
+      { url: './media_abc.pdf', assetSrc: descriptor },
+    );
+  });
+
+  it('preserves remaining anchor fragments verbatim without stray equals signs', () => {
+    const urn = 'urn:aaid:aem:pdf-1';
+    assert.deepStrictEqual(
+      extractAssetSrc(`./media_abc.pdf#page=2&asset-src=${encode(urn)}`),
+      { url: './media_abc.pdf#page=2', assetSrc: urn },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc(`/path#section-1&asset-src=${encode(urn)}`),
+      { url: '/path#section-1', assetSrc: urn },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc(`/path#asset-src=${encode(urn)}&section-1`),
+      { url: '/path#section-1', assetSrc: urn },
+    );
+    assert.deepStrictEqual(
+      extractAssetSrc(`/path#a&asset-src=${encode(urn)}&b=2`),
+      { url: '/path#a&b=2', assetSrc: urn },
+    );
+  });
+
+  it('keeps first valid value when duplicate asset-src params appear and strips all', () => {
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc.pdf#asset-src=urn%3Afirst&asset-src=urn%3Asecond'),
+      { url: './media_abc.pdf', assetSrc: 'urn:first' },
+    );
+  });
+
+  it('preserves literal plus signs instead of decoding them as spaces', () => {
+    assert.deepStrictEqual(
+      extractAssetSrc('./media_abc.pdf#asset-src=a+b'),
+      { url: './media_abc.pdf', assetSrc: 'a+b' },
+    );
   });
 });

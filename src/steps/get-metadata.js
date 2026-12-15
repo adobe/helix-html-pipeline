@@ -11,7 +11,7 @@
  */
 import { select, selectAll } from 'unist-util-select';
 import { toString as plain } from 'mdast-util-to-string';
-import { rewriteUrl } from './utils.js';
+import { extractAssetSrc, rewriteUrl } from './utils.js';
 
 function init(section) {
   section.meta = {};
@@ -39,7 +39,7 @@ function image(section, state) {
   // TODO: get a better measure of prominence than "first"
   const img = select('image', section);
   if (img) {
-    section.image = rewriteUrl(state, img.url);
+    section.image = rewriteUrl(state, extractAssetSrc(img.url).url);
   }
 }
 
