@@ -44,17 +44,18 @@ export interface SiteFeatures {
     /**
      * Rendering version. Version 2 enables server-side section metadata processing.
      * Without an explicit version, sites created on or after May 1, 2026 enable it.
-     * Fragment inlining requires server-side section metadata processing.
      */
     version?: number;
     /**
      * Inline the nav (from nav metadata, falling back to /nav) into an empty header.
      * The header gets a data-src attribute with the nav's content path. Default: false.
+     * Requires server-side section metadata processing (see version).
      */
     inlineNav?: boolean | 'true' | 'false';
     /**
      * Inline the footer (from footer metadata, falling back to /footer) into an empty footer.
      * The footer gets a data-src attribute with the footer's content path. Default: false.
+     * Requires server-side section metadata processing (see version).
      */
     inlineFooter?: boolean | 'true' | 'false';
     /**

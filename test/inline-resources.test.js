@@ -105,23 +105,32 @@ describe('Server-side content inlining', () => {
     [2, '2026-04-30', true],
     [3, '2026-04-30', true],
   ]) {
-    it(`gates only fragments with rendering version ${version} and creation date ${created}`, async () => {
+    it(`gates all inlining with rendering version ${version} and creation date ${created}`, async () => {
       const fixture = setup({
         version, inlineNav: true, inlineFooter: true, inlineFragments: true,
       }, { config: { created } });
       fixture.put('/index.md', `# Parent\n\n---\n\n${fragmentLink()}\n\n${fragmentBlock()}`);
       const { res, document } = await run(fixture);
       assert.strictEqual(res.status, 200);
-      assert.strictEqual(document.querySelector('header').children.length, 1);
-      assert.strictEqual(document.querySelector('footer').children.length, 1);
+      assert.strictEqual(document.querySelector('header').children.length, enabled ? 1 : 0);
+      assert.strictEqual(document.querySelector('footer').children.length, enabled ? 1 : 0);
       assert.strictEqual(document.querySelectorAll('main h1#card').length, enabled ? 2 : 0);
       assert.strictEqual(document.querySelectorAll('.fragment:not([data-src])').length, enabled ? 0 : 1);
       assert.strictEqual(document.querySelectorAll('p > a[href="/fragments/card"]').length, enabled ? 0 : 1);
-      assert.strictEqual(fixture.loads.length, enabled ? 4 : 3);
+      assert.strictEqual(fixture.loads.length, enabled ? 4 : 1);
       assert.strictEqual(res.headers.get('x-warning'), undefined);
       assert.strictEqual(document.querySelector('[data-error]'), null);
     });
   }
+
+  it('does not inline the nav without server-side section metadata processing', async () => {
+    const fixture = setup({ version: 1, inlineNav: true });
+    fixture.put('/nav.md', '# Navigation\n\n| Section Metadata | |\n| --- | --- |\n| Style | Dark |\n');
+    const { document } = await run(fixture);
+    assert.strictEqual(document.querySelector('header').children.length, 0);
+    assert.strictEqual(document.querySelector('.section-metadata'), null);
+    assert.strictEqual(fixture.loads.length, 1);
+  });
 
   describe('with server-side section metadata processing', () => {
     const metadata = '| Section Metadata | |\n| --- | --- |\n| Style | Dark |\n';
@@ -256,11 +265,11 @@ describe('Server-side content inlining', () => {
           config: { limits: { rendering: { maxFragments: 0 } } },
         });
         const { document, res } = await run(fixture);
-        assert.ok(document.querySelector('header h1'));
-        assert.ok(document.querySelector('footer h1'));
+        assert.strictEqual(!!document.querySelector('header h1'), version >= 2);
+        assert.strictEqual(!!document.querySelector('footer h1'), version >= 2);
         assert.ok(document.querySelector('a[href="/fragments/card"]'));
         assert.strictEqual(document.querySelector('main h1#card'), null);
-        assert.strictEqual(fixture.loads.length, 3);
+        assert.strictEqual(fixture.loads.length, version >= 2 ? 3 : 1);
         assert.deepStrictEqual(fixture.warnings, []);
         assert.strictEqual(res.headers.get('last-modified'), DATE);
         assert.strictEqual(res.headers.get('x-warning'), undefined);

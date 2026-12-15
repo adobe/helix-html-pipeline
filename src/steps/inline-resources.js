@@ -102,10 +102,11 @@ function rebaseMedia(document, base) {
  */
 export default async function inlineResources(state, req, res, renderDependency) {
   const renderingConfig = state.config.features?.rendering || {};
-  const inlineNav = String(renderingConfig.inlineNav) === 'true';
-  const inlineFooter = String(renderingConfig.inlineFooter) === 'true';
-  const inlineFragments = String(renderingConfig.inlineFragments) === 'true'
-    && isSectionMetadataEnabled(state.config);
+  // Inlined content must never contain raw section metadata for the client to process.
+  const sectionMetadata = isSectionMetadataEnabled(state.config);
+  const inlineNav = sectionMetadata && String(renderingConfig.inlineNav) === 'true';
+  const inlineFooter = sectionMetadata && String(renderingConfig.inlineFooter) === 'true';
+  const inlineFragments = sectionMetadata && String(renderingConfig.inlineFragments) === 'true';
   if (!inlineNav && !inlineFooter && !inlineFragments) {
     return;
   }
