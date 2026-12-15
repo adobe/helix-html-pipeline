@@ -42,6 +42,15 @@ function getDependency(path, base) {
   return { url, contentPath };
 }
 
+/**
+ * Wraps a link into a fragment block.
+ * @param {object} link the link element
+ * @returns {object} the fragment block
+ */
+function toFragmentBlock(link) {
+  return h('div.fragment', [h('div', [h('div', [link])])]);
+}
+
 function shouldInlineFragmentLink(path) {
   return isRootRelative(path) && path.split(/[?#]/)[0].includes('/fragments/');
 }
@@ -80,8 +89,11 @@ function rebaseMedia(document, base) {
 
 /**
  * Inlines already-rendered content without changing the parent page's metadata.
- * Dependencies are rendered without further inlining. The configured occurrence limit applies
- * only to fragments on the parent page. The renderer is injected to avoid a circular import.
+ * Fragment blocks, the header and the footer receive every section of their dependency,
+ * plus a data-src attribute with its content path. Dependencies are rendered without further
+ * inlining.
+ * The configured occurrence limit applies only to fragments on the parent page.
+ * The renderer is injected to avoid a circular import.
  *
  * @param {PipelineState} state
  * @param {PipelineRequest} req
@@ -90,11 +102,11 @@ function rebaseMedia(document, base) {
  */
 export default async function inlineResources(state, req, res, renderDependency) {
   const renderingConfig = state.config.features?.rendering || {};
-  const inlineHeader = String(renderingConfig.inlineHeader) === 'true';
+  const inlineNav = String(renderingConfig.inlineNav) === 'true';
   const inlineFooter = String(renderingConfig.inlineFooter) === 'true';
   const inlineFragments = String(renderingConfig.inlineFragments) === 'true'
     && isSectionMetadataEnabled(state.config);
-  if (!inlineHeader && !inlineFooter && !inlineFragments) {
+  if (!inlineNav && !inlineFooter && !inlineFragments) {
     return;
   }
   if (req.method !== 'GET' || res.status !== 200 || state.info.selector === 'plain') {
@@ -124,7 +136,7 @@ export default async function inlineResources(state, req, res, renderDependency)
         features: {
           ...state.config.features,
           rendering: {
-            ...renderingConfig, inlineHeader: false, inlineFooter: false, inlineFragments: false,
+            ...renderingConfig, inlineNav: false, inlineFooter: false, inlineFragments: false,
           },
         },
       },
@@ -157,20 +169,21 @@ export default async function inlineResources(state, req, res, renderDependency)
   const registerReplacement = (replacement) => {
     const dependency = getDependency(replacement.path, req.url);
     if (dependency.error) {
-      replacement.errorNode.properties.dataError = fail(replacement.path, dependency.error);
+      replacement.target.properties.dataError = fail(replacement.path, dependency.error);
       return;
     }
     replacements.push({ ...replacement, dependency });
   };
+  // Headers and footers don't count toward the fragment limit.
   for (const [enabled, tag, name] of [
-    [inlineHeader, 'header', 'nav'],
+    [inlineNav, 'header', 'nav'],
     [inlineFooter, 'footer', 'footer'],
   ]) {
     const path = state.content.meta.page[name] ?? `/${name}`;
     if (enabled && path) {
       const node = select(`body > ${tag}`, res.document);
       if (node && node.children.length === 0) {
-        registerReplacement({ path, node, errorNode: node });
+        registerReplacement({ path, target: node });
       }
     }
   }
@@ -178,8 +191,10 @@ export default async function inlineResources(state, req, res, renderDependency)
     // Ignore whitespace-only text so that e.g. `<p> <a/> </p>` still counts as a lone link.
     const significantChildren = (node) => node.children
       .filter((child) => child.type !== 'text' || child.value.trim());
+    // Only links that show their own path, like the client-side fragment autoblock.
     const isFragmentLink = (node) => node?.tagName === 'a'
-      && shouldInlineFragmentLink(node.properties.href);
+      && shouldInlineFragmentLink(node.properties.href)
+      && toString(node).trim() === node.properties.href;
     visitParents(main, 'element', (node, parents, index) => {
       const parent = parents.at(-1);
       const inSection = parents.at(-2) === main;
@@ -193,13 +208,12 @@ export default async function inlineResources(state, req, res, renderDependency)
           if (children.length === 1 && isFragmentLink(children[0])) {
             [link] = children;
           }
-        } else if (isFragmentLink(node)
-          // A bare link is block-level in a section, but must be alone in a cell.
-          && (inSection || significantChildren(parent).length === 1)) {
+        } else if (isFragmentLink(node) && significantChildren(parent).length === 1) {
+          // A bare link must be alone in its section or block cell.
           link = node;
         }
         if (link) {
-          block = h('div.fragment', [h('div', [h('div', [link])])]);
+          block = toFragmentBlock(link);
           parent.children[index] = block;
         }
       }
@@ -217,18 +231,7 @@ export default async function inlineResources(state, req, res, renderDependency)
         if (/[?#]/.test(path)) {
           state.log.debug('fragment block path left unchanged to preserve client-side loading');
         } else {
-          // A standalone fragment block is the only element in its section and replaces it.
-          // Otherwise (shared section or nested in another block), its content is flattened.
-          const standalone = inSection
-            && parent.children.filter((child) => child.type === 'element').length === 1;
-          registerReplacement({
-            path,
-            node: standalone ? parent : block,
-            parent: standalone ? main : parent,
-            errorNode: block,
-            fragment: true,
-            flatten: !standalone,
-          });
+          registerReplacement({ path, target: block });
           fragmentCount += 1;
         }
         // Never replace a link inside a retained fragment block.
@@ -246,22 +249,15 @@ export default async function inlineResources(state, req, res, renderDependency)
     Object.assign(replacement, await dependencies.get(key));
   }));
 
+  // Successful targets keep their element and receive all sections of the dependency.
   for (const {
-    node, parent, fragment, flatten, errorNode, document, error, dependency,
+    target, document, error, dependency,
   } of replacements) {
     if (error) {
-      errorNode.properties.dataError = error;
+      target.properties.dataError = error;
     } else {
-      const { children } = rebaseMedia(document, dependency.url);
-      if (fragment) {
-        // Flattening discards the fragment's section wrappers and their metadata.
-        const replacement = flatten
-          ? children.flatMap((section) => (section.tagName === 'div' ? section.children : []))
-          : children;
-        parent.children.splice(parent.children.indexOf(node), 1, ...replacement);
-      } else {
-        node.children = children;
-      }
+      target.properties.dataSrc = dependency.contentPath;
+      target.children = rebaseMedia(document, dependency.url).children;
     }
   }
   if (keys.size) {
