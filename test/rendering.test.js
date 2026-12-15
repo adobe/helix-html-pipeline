@@ -308,7 +308,7 @@ describe('Rendering', () => {
     });
 
     it('renders an inline header while leaving the footer empty', async () => {
-      config.features.rendering.inlineHeader = true;
+      config.features.rendering.inlineNav = true;
       await testRender('inline-header', 'body');
     });
 
@@ -318,13 +318,13 @@ describe('Rendering', () => {
     });
 
     it('renders an inline header and footer together', async () => {
-      config.features.rendering.inlineHeader = true;
+      config.features.rendering.inlineNav = true;
       config.features.rendering.inlineFooter = true;
       await testRender('inline-header-footer', 'body');
     });
 
     it('defaults to /nav and /footer when no header or footer metadata is defined', async () => {
-      config.features.rendering.inlineHeader = true;
+      config.features.rendering.inlineNav = true;
       config.features.rendering.inlineFooter = true;
       await testRender('inline-header-footer-defaults', 'body');
     });

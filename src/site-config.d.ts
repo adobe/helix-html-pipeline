@@ -48,13 +48,13 @@ export interface SiteFeatures {
      */
     version?: number;
     /**
-     * Inline header content from nav metadata, falling back to /nav. Default: false.
-     * Relative media URLs are resolved against the header's location.
+     * Inline the nav (from nav metadata, falling back to /nav) into an empty header.
+     * The header gets a data-src attribute with the nav's content path. Default: false.
      */
-    inlineHeader?: boolean | 'true' | 'false';
+    inlineNav?: boolean | 'true' | 'false';
     /**
-     * Inline footer content from footer metadata, falling back to /footer. Default: false.
-     * Relative media URLs are resolved against the footer's location.
+     * Inline the footer (from footer metadata, falling back to /footer) into an empty footer.
+     * The footer gets a data-src attribute with the footer's content path. Default: false.
      */
     inlineFooter?: boolean | 'true' | 'false';
     /**
@@ -63,9 +63,9 @@ export interface SiteFeatures {
      * or no explicit version and a site creation date on or after May 1, 2026).
      * Generic link-only paragraphs (in a section or a block cell) require /fragments/ in their
      * root-relative path and are normalized to fragment blocks before inlining.
-     * Standalone fragment blocks replace their parent section with fragment sections.
-     * Shared blocks, and fragment blocks nested in other blocks (e.g. columns), insert content
-     * from all fragment sections; the fragment's section wrappers and metadata are discarded.
+     * An inlined fragment block keeps its place and wrapper, gets a data-src attribute
+     * with the canonical content path, and contains all sections of the fragment.
+     * Failed blocks keep their link and get a data-error attribute instead.
      * Folder-mapped and code-bus resources are not inlined.
      * Relative media URLs are resolved against the fragment's location.
      * Fragment blocks and links inside inlined content, and links embedded in prose,
