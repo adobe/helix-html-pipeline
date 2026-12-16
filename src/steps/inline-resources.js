@@ -51,8 +51,20 @@ function toFragmentBlock(link) {
   return h('div.fragment', [h('div', [h('div', [link])])]);
 }
 
-function shouldInlineFragmentLink(path) {
-  return isRootRelative(path) && path.split(/[?#]/)[0].includes('/fragments/');
+/**
+ * Whether a link should be turned into a fragment block: its root-relative path contains
+ * /fragments/, and it shows its own path as text, like the client-side fragment autoblock.
+ * @param {object} node the element
+ * @returns {boolean}
+ */
+function shouldInlineFragmentLink(node) {
+  if (node.tagName !== 'a') {
+    return false;
+  }
+  const { href } = node.properties;
+  return isRootRelative(href)
+    && href.split(/[?#]/)[0].includes('/fragments/')
+    && toString(node).trim() === href;
 }
 
 /**
@@ -101,6 +113,9 @@ function rebaseMedia(document, base) {
  * @param {typeof import('../html-pipe.js').htmlPipe} renderDependency
  */
 export default async function inlineResources(state, req, res, renderDependency) {
+  if (req.method !== 'GET' || res.status !== 200 || state.info.selector === 'plain') {
+    return;
+  }
   const renderingConfig = state.config.features?.rendering || {};
   // Inlined content must never contain raw section metadata for the client to process.
   const sectionMetadata = isSectionMetadataEnabled(state.config);
@@ -108,9 +123,6 @@ export default async function inlineResources(state, req, res, renderDependency)
   const inlineFooter = sectionMetadata && String(renderingConfig.inlineFooter) === 'true';
   const inlineFragments = sectionMetadata && String(renderingConfig.inlineFragments) === 'true';
   if (!inlineNav && !inlineFooter && !inlineFragments) {
-    return;
-  }
-  if (req.method !== 'GET' || res.status !== 200 || state.info.selector === 'plain') {
     return;
   }
   let maxFragments = state.config.limits?.rendering?.maxFragments ?? 10;
@@ -192,10 +204,6 @@ export default async function inlineResources(state, req, res, renderDependency)
     // Ignore whitespace-only text so that e.g. `<p> <a/> </p>` still counts as a lone link.
     const significantChildren = (node) => node.children
       .filter((child) => child.type !== 'text' || child.value.trim());
-    // Only links that show their own path, like the client-side fragment autoblock.
-    const isFragmentLink = (node) => node?.tagName === 'a'
-      && shouldInlineFragmentLink(node.properties.href)
-      && toString(node).trim() === node.properties.href;
     visitParents(main, 'element', (node, parents, index) => {
       const parent = parents.at(-1);
       const inSection = parents.at(-2) === main;
@@ -206,10 +214,10 @@ export default async function inlineResources(state, req, res, renderDependency)
         let link;
         if (node.tagName === 'p') {
           const children = significantChildren(node);
-          if (children.length === 1 && isFragmentLink(children[0])) {
+          if (children.length === 1 && shouldInlineFragmentLink(children[0])) {
             [link] = children;
           }
-        } else if (isFragmentLink(node) && significantChildren(parent).length === 1) {
+        } else if (shouldInlineFragmentLink(node) && significantChildren(parent).length === 1) {
           // A bare link must be alone in its section or block cell.
           link = node;
         }
@@ -226,6 +234,7 @@ export default async function inlineResources(state, req, res, renderDependency)
         const link = select('a', block);
         const path = link ? link.properties.href : toString(block).trim();
         if (!isRootRelative(path)) {
+          state.log.debug('fragment block path is not root-relative; block left for client-side rendering');
           return SKIP;
         }
         // Queries and hashes alter the client's literal .plain.html request.
