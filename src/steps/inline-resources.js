@@ -237,13 +237,9 @@ export default async function inlineResources(state, req, res, renderDependency)
           state.log.debug('fragment block path is not root-relative; block left for client-side rendering');
           return SKIP;
         }
-        // Queries and hashes alter the client's literal .plain.html request.
-        if (/[?#]/.test(path)) {
-          state.log.debug('fragment block path left unchanged to preserve client-side loading');
-        } else {
-          registerReplacement({ path, target: block });
-          fragmentCount += 1;
-        }
+        // Queries and hashes don't affect rendering; the dependency is loaded by its pathname.
+        registerReplacement({ path, target: block });
+        fragmentCount += 1;
         // Never replace a link inside a retained fragment block.
         return SKIP;
       }

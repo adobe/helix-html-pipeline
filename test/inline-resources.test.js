@@ -224,7 +224,7 @@ describe('Server-side content inlining', () => {
       const fixture = setup({ inlineFragments: true }, {
         config: { limits: { rendering: { maxFragments: 2 } } },
       });
-      fixture.put('/index.md', `${fragmentLink('/other')}\n\n${fragmentBlock('/fragments/unsupported?test=1')}\n${fragmentLink('/fragments/one')}\n\n${fragmentBlock('/fragments/two')}\n${fragmentBlock('/fragments/three')}`);
+      fixture.put('/index.md', `${fragmentLink('/other')}\n\n${fragmentBlock('relative/unsupported')}\n${fragmentLink('/fragments/one')}\n\n${fragmentBlock('/fragments/two')}\n${fragmentBlock('/fragments/three')}`);
       fixture.put('/fragments/one.md', '# One\n');
       fixture.put('/fragments/two.md', '# Two\n');
       fixture.put('/fragments/three.md', '# Three\n', { 'last-modified': NEWER });
@@ -379,19 +379,19 @@ describe('Server-side content inlining', () => {
       });
     }
 
-    for (const unsupportedPath of [
+    for (const pathWithSuffix of [
       '/fragments/card?test=1', '/fragments/card#inline',
     ]) {
-      it(`produces identical client fallback HTML for the unsupported path ${unsupportedPath}`, async () => {
+      it(`produces identical HTML for a path with a query or hash: ${pathWithSuffix}`, async () => {
         const results = await Promise.all([
-          fragmentLink(unsupportedPath), fragmentBlock(unsupportedPath),
+          fragmentLink(pathWithSuffix), fragmentBlock(pathWithSuffix),
         ].map(async (fragment) => {
           const fixture = setup({ inlineFragments: true });
           fixture.put('/index.md', `# Parent\n\n---\n\n${fragment}`);
           const { res, document } = await run(fixture);
           assert.strictEqual(res.status, 200);
-          assert.strictEqual(document.querySelector('.fragment:not([data-src]) a').getAttribute('href'), unsupportedPath);
-          assert.strictEqual(fixture.loads.length, 1);
+          assert.ok(document.querySelector('.fragment[data-src="/fragments/card"] h1#card'));
+          assert.strictEqual(fixture.loads.length, 2);
           return res.body;
         }));
         assert.strictEqual(results[0], results[1]);
@@ -723,12 +723,13 @@ describe('Server-side content inlining', () => {
     '/fragments/card?test=1',
     '/fragments/card#inline',
   ]) {
-    it(`retains a fragment-block path that the client does not normalize: ${path}`, async () => {
+    it(`ignores the query and hash of a fragment-block path: ${path}`, async () => {
       const fixture = setup({ inlineFragments: true });
       fixture.put('/index.md', `| Fragment |\n| --- |\n| [Card](${path}) |\n`);
       const { document } = await run(fixture);
-      assert.strictEqual(document.querySelector('.fragment:not([data-src]) a').getAttribute('href'), path);
-      assert.strictEqual(fixture.loads.length, 1);
+      assert.ok(document.querySelector('.fragment[data-src="/fragments/card"] h1#card'));
+      assert.strictEqual(document.querySelector('.fragment:not([data-src])'), null);
+      assert.strictEqual(fixture.loads.length, 2);
     });
   }
 
