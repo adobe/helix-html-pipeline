@@ -1,3 +1,9 @@
+# [6.35.0](https://github.com/adobe/helix-html-pipeline/compare/v6.34.2...v6.35.0) (2026-12-17)
+
+### Features
+
+* inline into fragment blocks and header/footer with data-src ([#1187](https://github.com/adobe/helix-html-pipeline/issues/1187)) ([bc30699](https://github.com/adobe/helix-html-pipeline/commit/bc30699f7a50baa14e0a69a8088964c35b5e9b0a))
+
 ## [6.34.2](https://github.com/adobe/helix-html-pipeline/compare/v6.34.1...v6.34.2) (2026-12-17)
 
 ### Bug Fixes
