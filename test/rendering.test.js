@@ -199,6 +199,41 @@ describe('Rendering', () => {
     return res;
   }
 
+  ['', '.plain'].forEach((selector) => {
+    it(`promotes CUG metadata with page overrides (${selector || 'full'})`, async () => {
+      config = {
+        ...DEFAULT_CONFIG_EMPTY,
+        metadata: {
+          live: {
+            data: {
+              '/protected*': [
+                { key: 'http-x-aem-cug-required', value: 'true' },
+                { key: 'http-x-aem-cug-groups', value: 'bronze' },
+                { key: 'http-x-unrelated', value: 'keep me' },
+              ],
+            },
+          },
+        },
+      };
+      loader.override('protected.md', `# Protected page
+
+| Metadata | |
+| --- | --- |
+| http-x-aem-cug-groups | gold,silver |
+`);
+      const res = await render(new URL('https://helix-pages.com/protected'), selector);
+      assert.strictEqual(res.headers.get('x-aem-cug-required'), 'true');
+      assert.strictEqual(res.headers.get('x-aem-cug-groups'), 'gold,silver');
+      assert.strictEqual(res.headers.get('x-unrelated'), undefined);
+      assert.ok(!res.body.includes('http-x-aem-cug-required'));
+      assert.ok(!res.body.includes('http-x-aem-cug-groups'));
+      assert.ok(!res.body.includes('bronze'));
+      if (!selector) {
+        assert.ok(res.body.includes('http-x-unrelated'));
+      }
+    });
+  });
+
   // eslint-disable-next-line default-param-last
   async function testRender(url, domSelector = 'main', expStatus, partition = 'live') {
     if (!(url instanceof URL)) {

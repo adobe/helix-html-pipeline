@@ -96,6 +96,84 @@ const DEFAULT_STATE = (path = '/') => {
 };
 
 describe('Set custom response headers', () => {
+  it('promotes only supported CUG metadata and removes it from page metadata', () => {
+    const state = DEFAULT_STATE('/blog/page');
+    state.content.meta = {
+      page: {
+        'http-x-aem-cug-required': 'false',
+        'http-x-aem-cug-groups': 'gold,silver',
+        'http-x-aem-cug-login-path': '/login',
+        'http-x-error': 'not allowed',
+        'http-content-type': 'not allowed',
+        description: 'keep me',
+      },
+    };
+    state.headers = new Modifiers({
+      '/**': [{ key: 'x-aem-cug-required', value: 'true' }],
+    });
+    const res = new PipelineResponse();
+    setCustomResponseHeaders(state, new PipelineRequest('https://localhost'), res);
+    assert.deepStrictEqual(Object.fromEntries(res.headers), {
+      'x-aem-cug-required': 'false',
+      'x-aem-cug-groups': 'gold,silver',
+      'x-aem-cug-login-path': '/login',
+    });
+    assert.deepStrictEqual(state.content.meta.page, {
+      'http-x-error': 'not allowed',
+      'http-content-type': 'not allowed',
+      description: 'keep me',
+    });
+  });
+
+  it('matches metadata against the original path and applies mapped metadata overrides', () => {
+    const state = DEFAULT_STATE('/target.json');
+    state.info.unmappedPath = '/original.json';
+    state.metadata = new Modifiers({
+      '/original.json': [
+        { key: 'HTTP-X-AEM-CUG-REQUIRED', value: 'true' },
+        { key: 'http-x-aem-cug-groups', value: 'gold' },
+        { key: 'http-x-aem-cug-login-path', value: '/login' },
+      ],
+      '/target.json': [{ key: 'http-x-aem-cug-required', value: 'false' }],
+    });
+    state.mappedMetadata = new Modifiers({
+      '/original.json': [{ key: 'http-x-aem-cug-groups', value: 'silver' }],
+    });
+    const res = new PipelineResponse();
+    setCustomResponseHeaders(state, new PipelineRequest('https://localhost'), res);
+    assert.strictEqual(res.headers.get('x-aem-cug-required'), 'true');
+    assert.strictEqual(res.headers.get('x-aem-cug-groups'), 'silver');
+    assert.strictEqual(res.headers.get('x-aem-cug-login-path'), '/login');
+  });
+
+  it('sanitizes and limits promoted values using the custom header rules', () => {
+    const state = DEFAULT_STATE('/page');
+    state.content.meta = {
+      page: {
+        'http-x-aem-cug-required': 'true\r\n',
+        'http-x-aem-cug-groups': 'g'.repeat(80 * 1024),
+      },
+    };
+    const res = new PipelineResponse();
+    setCustomResponseHeaders(state, new PipelineRequest('https://localhost'), res);
+    assert.strictEqual(res.headers.get('x-aem-cug-required'), 'true');
+    assert.strictEqual(res.headers.get('x-aem-cug-groups').length, 64 * 1024);
+  });
+
+  it('does not promote empty or explicitly cleared metadata values', () => {
+    const state = DEFAULT_STATE('/page');
+    state.metadata = new Modifiers({
+      '/**': [
+        { key: 'http-x-aem-cug-required', value: '' },
+        { key: 'http-x-aem-cug-groups', value: '""' },
+      ],
+    });
+    const res = new PipelineResponse();
+    setCustomResponseHeaders(state, new PipelineRequest('https://localhost'), res);
+    assert.strictEqual(res.headers.get('x-aem-cug-required'), undefined);
+    assert.strictEqual(res.headers.get('x-aem-cug-groups'), undefined);
+  });
+
   it('sets custom response header with link', () => {
     const state = DEFAULT_STATE();
     const res = new PipelineResponse();

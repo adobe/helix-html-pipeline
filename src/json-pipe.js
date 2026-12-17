@@ -11,6 +11,7 @@
  */
 import { cleanupHeaderValue, computeSurrogateKey } from '@adobe/helix-shared-utils';
 import initConfig from './steps/init-config.js';
+import fetchSourcedMetadata from './steps/fetch-sourced-metadata.js';
 import setCustomResponseHeaders from './steps/set-custom-response-headers.js';
 import { computeContentPathKey, computeCodePathKey } from './steps/set-x-surrogate-key-header.js';
 import { PipelineResponse } from './PipelineResponse.js';
@@ -187,6 +188,8 @@ export async function jsonPipe(state, req) {
         raw: limit === undefined && offset === undefined && sheet === undefined,
       });
     }
+
+    await fetchSourcedMetadata(state, res);
 
     // set surrogate keys
     const keys = await computeSurrogateKeys(state);
