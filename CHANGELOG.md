@@ -1,3 +1,9 @@
+## [6.35.1](https://github.com/adobe/helix-html-pipeline/compare/v6.35.0...v6.35.1) (2026-12-18)
+
+### Bug Fixes
+
+* **deps:** update dependency @adobe/helix-shared-utils to v3.2.1 ([#1189](https://github.com/adobe/helix-html-pipeline/issues/1189)) ([4ebcb04](https://github.com/adobe/helix-html-pipeline/commit/4ebcb04d3d34e3d1a37a120df745613d23bcf270))
+
 # [6.35.0](https://github.com/adobe/helix-html-pipeline/compare/v6.34.2...v6.35.0) (2026-12-17)
 
 ### Features
