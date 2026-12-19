@@ -1,3 +1,21 @@
+## [6.35.1](https://github.com/adobe/helix-html-pipeline/compare/v6.35.0...v6.35.1) (2026-12-18)
+
+### Bug Fixes
+
+* **deps:** update dependency @adobe/helix-shared-utils to v3.2.1 ([#1189](https://github.com/adobe/helix-html-pipeline/issues/1189)) ([4ebcb04](https://github.com/adobe/helix-html-pipeline/commit/4ebcb04d3d34e3d1a37a120df745613d23bcf270))
+
+# [6.35.0](https://github.com/adobe/helix-html-pipeline/compare/v6.34.2...v6.35.0) (2026-12-17)
+
+### Features
+
+* inline into fragment blocks and header/footer with data-src ([#1187](https://github.com/adobe/helix-html-pipeline/issues/1187)) ([bc30699](https://github.com/adobe/helix-html-pipeline/commit/bc30699f7a50baa14e0a69a8088964c35b5e9b0a))
+
+## [6.34.2](https://github.com/adobe/helix-html-pipeline/compare/v6.34.1...v6.34.2) (2026-12-17)
+
+### Bug Fixes
+
+* **deps:** update dependency @adobe/helix-shared-utils to v3.2.0 ([#1188](https://github.com/adobe/helix-html-pipeline/issues/1188)) ([4e443cc](https://github.com/adobe/helix-html-pipeline/commit/4e443cc7f56cd5d53c7cc75e623d75fb9502e6b4))
+
 ## [6.34.1](https://github.com/adobe/helix-html-pipeline/compare/v6.34.0...v6.34.1) (2026-12-15)
 
 ### Bug Fixes
