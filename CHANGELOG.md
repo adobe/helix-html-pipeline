@@ -1,3 +1,9 @@
+## [6.35.2](https://github.com/adobe/helix-html-pipeline/compare/v6.35.1...v6.35.2) (2026-12-20)
+
+### Bug Fixes
+
+* leave fragment links inside blocks for the client ([#1190](https://github.com/adobe/helix-html-pipeline/issues/1190)) ([6761727](https://github.com/adobe/helix-html-pipeline/commit/67617273d21c47e5124a4e288847ab964ecb4b71))
+
 ## [6.35.1](https://github.com/adobe/helix-html-pipeline/compare/v6.35.0...v6.35.1) (2026-12-18)
 
 ### Bug Fixes
