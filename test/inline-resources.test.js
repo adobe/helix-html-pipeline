@@ -642,6 +642,20 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 2);
   });
 
+  it('inlines a bare link that is alone in its section', async () => {
+    const fixture = setup({ inlineFragments: true });
+    fixture.put('/index.md', '# Parent\n');
+    const { res } = await run(fixture);
+    // Markdown wraps raw links in paragraphs; test a bare link in the rendered HAST directly.
+    const section = h('div', [h('a', { href: '/fragments/card' }, '/fragments/card')]);
+    res.document = { type: 'root', children: [h('main', [section])] };
+    await inlineResources(fixture.state, fixture.req, res, htmlPipe);
+    const [block] = section.children;
+    assert.strictEqual(block.properties.dataSrc, '/fragments/card');
+    assert.ok(select('h1#card', block));
+    assert.strictEqual(fixture.loads.length, 2);
+  });
+
   it('leaves a bare link unchanged when it is not alone in its section', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', '# Parent\n');
@@ -663,17 +677,15 @@ describe('Server-side content inlining', () => {
     assert.strictEqual(fixture.loads.length, 1);
   });
 
-  it('inlines link-only fragment cells of a block into a fragment block with all sections', async () => {
+  it('leaves fragment links in block cells for the client', async () => {
     const fixture = setup({ inlineFragments: true });
     fixture.put('/index.md', `# Parent\n\n| Columns | |\n| --- | --- |\n| ${fragmentLink()} | Before ${fragmentLink('/fragments/other')} after |\n`);
-    fixture.put('/fragments/card.md', '# Card\n\n---\n\nSecond\n');
     const { document } = await run(fixture);
     const cells = document.querySelectorAll('.columns > div > div');
-    const block = cells[0].querySelector(':scope > .fragment[data-src="/fragments/card"]');
-    assert.deepStrictEqual([...block.children].map((section) => section.firstElementChild.tagName), ['H1', 'P']);
-    assert.strictEqual(cells[0].querySelector('.fragment:not([data-src])'), null);
+    assert.ok(cells[0].querySelector('a[href="/fragments/card"]'));
     assert.ok(cells[1].querySelector('a[href="/fragments/other"]'));
-    assert.strictEqual(fixture.loads.length, 2);
+    assert.strictEqual(document.querySelector('.fragment'), null);
+    assert.strictEqual(fixture.loads.length, 1);
   });
 
   it('leaves paragraphs with multiple links, empty paragraphs, and anchors without href unchanged', async () => {

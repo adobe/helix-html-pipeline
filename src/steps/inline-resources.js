@@ -206,11 +206,10 @@ export default async function inlineResources(state, req, res, renderDependency)
       .filter((child) => child.type !== 'text' || child.value.trim());
     visitParents(main, 'element', (node, parents, index) => {
       const parent = parents.at(-1);
+      // Only links in top-level default content; links inside blocks are left for the client.
       const inSection = parents.at(-2) === main;
-      // A cell of a section-level block: main > section > block > row > cell.
-      const inCell = parents.at(-5) === main && parents.at(-3).properties.className?.length > 0;
       let block = node;
-      if (inSection || inCell) {
+      if (inSection) {
         let link;
         if (node.tagName === 'p') {
           const children = significantChildren(node);
@@ -218,7 +217,7 @@ export default async function inlineResources(state, req, res, renderDependency)
             [link] = children;
           }
         } else if (shouldInlineFragmentLink(node) && significantChildren(parent).length === 1) {
-          // A bare link must be alone in its section or block cell.
+          // A bare link must be alone in its section.
           link = node;
         }
         if (link) {
