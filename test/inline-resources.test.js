@@ -967,7 +967,7 @@ describe('Server-side content inlining', () => {
     });
   }
 
-  it('inlines fragment blocks nested inside another block and counts them toward the limit', async () => {
+  it('leaves fragment blocks nested inside another block for the client without counting them', async () => {
     const fixture = setup({ inlineFragments: true }, {
       config: { limits: { rendering: { maxFragments: 1 } } },
     });
@@ -987,11 +987,10 @@ describe('Server-side content inlining', () => {
     res.document = { type: 'root', children: [h('main', [section])] };
     await inlineResources(fixture.state, fixture.req, res, htmlPipe);
     assert.deepStrictEqual(cell.children, [nested]);
-    assert.strictEqual(nested.properties.dataSrc, '/fragments/card');
-    assert.deepStrictEqual(nested.children.filter((node) => node.type === 'element')
-      .map((sec) => sec.children.find((node) => node.type === 'element').tagName), ['h1', 'p']);
-    assert.ok(section.children.includes(sibling));
-    assert.strictEqual(sibling.properties.dataSrc, undefined);
+    assert.strictEqual(nested.properties.dataSrc, undefined);
+    assert.strictEqual(select('a', nested).properties.href, '/fragments/card');
+    assert.strictEqual(sibling.properties.dataSrc, '/fragments/card');
+    assert.ok(select('h1#card', sibling));
     assert.strictEqual(fixture.loads.length, 2);
     assert.strictEqual(res.headers.get('x-warning'), undefined);
   });
