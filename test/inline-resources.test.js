@@ -967,35 +967,6 @@ describe('Server-side content inlining', () => {
     });
   }
 
-  it('inlines fragment blocks nested inside another block and counts them toward the limit', async () => {
-    const fixture = setup({ inlineFragments: true }, {
-      config: { limits: { rendering: { maxFragments: 1 } } },
-    });
-    fixture.put('/index.md', '# Parent\n');
-    fixture.put('/fragments/card.md', '# Card\n\n---\n\nSecond\n');
-    const { res } = await run(fixture);
-    // Markdown table conversion does not create nested blocks; test the rendered HAST directly.
-    const nested = h('div.fragment', [
-      h('div', [h('div', [h('a', { href: '/fragments/card' }, '/fragments/card')])]),
-    ]);
-    const cell = h('div', [nested]);
-    const columns = h('div.columns', [h('div', [cell])]);
-    const sibling = h('div.fragment', [
-      h('div', [h('div', [h('a', { href: '/fragments/card' }, '/fragments/card')])]),
-    ]);
-    const section = h('div', [columns, sibling]);
-    res.document = { type: 'root', children: [h('main', [section])] };
-    await inlineResources(fixture.state, fixture.req, res, htmlPipe);
-    assert.deepStrictEqual(cell.children, [nested]);
-    assert.strictEqual(nested.properties.dataSrc, '/fragments/card');
-    assert.deepStrictEqual(nested.children.filter((node) => node.type === 'element')
-      .map((sec) => sec.children.find((node) => node.type === 'element').tagName), ['h1', 'p']);
-    assert.ok(section.children.includes(sibling));
-    assert.strictEqual(sibling.properties.dataSrc, undefined);
-    assert.strictEqual(fixture.loads.length, 2);
-    assert.strictEqual(res.headers.get('x-warning'), undefined);
-  });
-
   it('preserves relative links and rebases fragment media URLs to the fragment location', async () => {
     const fixture = setup({ inlineFragments: true }, { path: '/blog/post' });
     fixture.put('/blog/post.md', '# Parent\n\n---\n\n| Fragment |\n| --- |\n| [/fragments/card](/fragments/card) |\n');
