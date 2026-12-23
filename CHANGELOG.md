@@ -1,3 +1,9 @@
+## [6.35.4](https://github.com/adobe/helix-html-pipeline/compare/v6.35.3...v6.35.4) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** update dependency hast-util-raw to v9.2.2 ([#1193](https://github.com/adobe/helix-html-pipeline/issues/1193)) ([8b827f6](https://github.com/adobe/helix-html-pipeline/commit/8b827f65fdbb54551786e2486ac1a8fe441bb905))
+
 ## [6.35.3](https://github.com/adobe/helix-html-pipeline/compare/v6.35.2...v6.35.3) (2026-12-22)
 
 ### Bug Fixes
