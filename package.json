@@ -70,7 +70,7 @@
     "unist-util-visit-parents": "6.1.0"
   },
   "devDependencies": {
-    "@adobe/eslint-config-helix": "3.0.35",
+    "@adobe/eslint-config-helix": "3.0.36",
     "@eslint/config-helpers": "0.7.0",
     "@markedjs/html-differ": "5.0.5",
     "@semantic-release/changelog": "8.0.0",
