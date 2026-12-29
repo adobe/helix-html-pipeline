@@ -265,7 +265,7 @@ export function rewriteUrl(state, url) {
       return `./${filename}${hash}`;
     }
 
-    if ((host.includes('--') && HELIX_URL_REGEXP.test(url))
+    if ((host.includes('--') && (HELIX_URL_REGEXP.test(url) || host.endsWith('.aem.reviews')))
       || host === state.previewHost
       || host === state.liveHost) {
       if (hash && state.info?.path) {
