@@ -64,7 +64,7 @@ export interface SiteFeatures {
      * or no explicit version and a site creation date on or after May 1, 2026).
      * Generic link-only paragraphs in top-level default content require /fragments/ in their
      * root-relative path and are normalized to fragment blocks before inlining.
-     * Fragment links inside blocks are left for the client.
+     * Fragment links and fragment blocks inside other blocks are left for the client.
      * An inlined fragment block keeps its place and wrapper, gets a data-src attribute
      * with the canonical content path, and contains all sections of the fragment.
      * Failed blocks keep their link and get a data-error attribute instead.

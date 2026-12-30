@@ -205,33 +205,35 @@ export default async function inlineResources(state, req, res, renderDependency)
     const significantChildren = (node) => node.children
       .filter((child) => child.type !== 'text' || child.value.trim());
     visitParents(main, 'element', (node, parents, index) => {
+      // Descend from main into its sections only.
+      if (parents.length < 2) {
+        return CONTINUE;
+      }
+      // Top-level default content and blocks of a section. Anything inside them, including
+      // fragment links and fragment blocks nested in other blocks, is left for the client.
       const parent = parents.at(-1);
-      // Only links in top-level default content; links inside blocks are left for the client.
-      const inSection = parents.at(-2) === main;
       let block = node;
-      if (inSection) {
-        let link;
-        if (node.tagName === 'p') {
-          const children = significantChildren(node);
-          if (children.length === 1 && shouldInlineFragmentLink(children[0])) {
-            [link] = children;
-          }
-        } else if (shouldInlineFragmentLink(node) && significantChildren(parent).length === 1) {
-          // A bare link must be alone in its section.
-          link = node;
+      let link;
+      if (node.tagName === 'p') {
+        const children = significantChildren(node);
+        if (children.length === 1 && shouldInlineFragmentLink(children[0])) {
+          [link] = children;
         }
-        if (link) {
-          block = toFragmentBlock(link);
-          parent.children[index] = block;
-        }
+      } else if (shouldInlineFragmentLink(node) && significantChildren(parent).length === 1) {
+        // A bare link must be alone in its section.
+        link = node;
+      }
+      if (link) {
+        block = toFragmentBlock(link);
+        parent.children[index] = block;
       }
       if (block.tagName === 'div' && block.properties.className?.includes('fragment')) {
         if (fragmentCount >= maxFragments) {
           state.log.debug(`fragment inline limit ${maxFragments} reached; block left for client-side rendering`);
           return SKIP;
         }
-        const link = select('a', block);
-        const path = link ? link.properties.href : toString(block).trim();
+        const blockLink = select('a', block);
+        const path = blockLink ? blockLink.properties.href : toString(block).trim();
         if (!isRootRelative(path)) {
           state.log.debug('fragment block path is not root-relative; block left for client-side rendering');
           return SKIP;
@@ -239,10 +241,8 @@ export default async function inlineResources(state, req, res, renderDependency)
         // Queries and hashes don't affect rendering; the dependency is loaded by its pathname.
         registerReplacement({ path, target: block });
         fragmentCount += 1;
-        // Never replace a link inside a retained fragment block.
-        return SKIP;
       }
-      return CONTINUE;
+      return SKIP;
     });
   }
   await Promise.all(replacements.map(async (replacement) => {
