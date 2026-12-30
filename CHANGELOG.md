@@ -1,3 +1,9 @@
+## [6.35.5](https://github.com/adobe/helix-html-pipeline/compare/v6.35.4...v6.35.5) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** update dependency @adobe/helix-markdown-support to v7.1.35 ([#1198](https://github.com/adobe/helix-html-pipeline/issues/1198)) ([eddb8f6](https://github.com/adobe/helix-html-pipeline/commit/eddb8f6252afb25fc32c17a00802bbb03d4cb325))
+
 ## [6.35.4](https://github.com/adobe/helix-html-pipeline/compare/v6.35.3...v6.35.4) (2026-12-23)
 
 ### Bug Fixes
