@@ -142,6 +142,13 @@ describe('Get Original Host', () => {
 });
 
 describe('Rewrite URLs test', () => {
+  it('rewrites AEM review links while preserving the query and fragment', () => {
+    const url = 'https://snapshot--pages--adobe.aem.reviews/blog?lang=en#intro';
+    assert.strictEqual(rewriteUrl({}, url), '/blog?lang=en#intro');
+    const external = 'https://snapshot--pages--adobe.aem.reviews.example.org/blog';
+    assert.strictEqual(rewriteUrl({}, external), external);
+  });
+
   it('returns input for falsy', () => {
     assert.strictEqual(rewriteUrl({}, null), null);
     assert.strictEqual(rewriteUrl({}, ''), '');
